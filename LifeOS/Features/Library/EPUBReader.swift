@@ -500,7 +500,10 @@ struct EPUBReaderView: View {
                            })
         }
         .onAppear(perform: start)
-        .onDisappear { controller.teardown() }
+        .onDisappear {
+            savePosition(force: true)
+            controller.teardown()
+        }
         .onChange(of: theme) { _, value in controller.setTheme(value, fontScale: fontScale) }
         .onChange(of: fontScale) { _, scale in controller.setTheme(theme, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
@@ -571,8 +574,14 @@ struct EPUBReaderView: View {
         }
     }
 
-    private func savePosition() {
+    /// Позиция пишется в базу не на каждое событие прокрутки, а при заметном сдвиге и при закрытии книги:
+    /// иначе экраны под ридером перерисовываются несколько раз в секунду.
+    private func savePosition(force: Bool = false) {
         guard !controller.isLoading else { return }
+        let moved = book.spineIndex != controller.spineIndex
+            || abs(book.spineScroll - controller.fraction) >= 0.03
+            || (controller.fraction >= 0.999 && book.spineScroll < 0.999)
+        guard force || moved else { return }
         book.spineIndex = controller.spineIndex
         book.spineScroll = controller.fraction
         book.updateProgress(controller.progress)

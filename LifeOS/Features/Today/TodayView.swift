@@ -221,7 +221,6 @@ struct TodayView: View {
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 46)
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    .shadow(color: color.opacity(0.35), radius: 8, y: 4)
                 Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }

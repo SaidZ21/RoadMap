@@ -182,7 +182,6 @@ struct QuoteCard: View {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 }
-                .shadow(color: .black.opacity(0.06), radius: 14, y: 6)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1)
