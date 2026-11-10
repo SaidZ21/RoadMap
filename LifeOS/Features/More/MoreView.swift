@@ -2,33 +2,46 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 
+enum MoreRoute: String, Hashable {
+    case notes, favorites, habits, analytics, settings
+}
+
 struct MoreView: View {
     @Query private var notes: [Note]
     @Query(filter: #Predicate<Highlight> { $0.isFavorite }) private var quotes: [Highlight]
     @Query private var habits: [Habit]
+    /// Открытый экран можно задать аргументом запуска `-startScreen notes` (для скриншотов в CI).
+    @State private var path: [MoreRoute] = UserDefaults.standard.string(forKey: "startScreen")
+        .flatMap(MoreRoute.init(rawValue:)).map { [$0] } ?? []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section {
-                    row("Заметки", "note.text", .orange, "\(notes.count)") { NotesView() }
-                    row("Избранное", "star.fill", .yellow, "\(quotes.count + notes.filter(\.isFavorite).count)") { FavoritesView() }
-                    row("Привычки", "repeat", .green, "\(habits.filter { !$0.isArchived }.count)") { HabitsView() }
-                    row("Аналитика", "chart.bar.xaxis", .blue, "") { AnalyticsView() }
+                    row(.notes, "Заметки", "note.text", .orange, "\(notes.count)")
+                    row(.favorites, "Избранное", "star.fill", .yellow, "\(quotes.count + notes.filter(\.isFavorite).count)")
+                    row(.habits, "Привычки", "repeat", .green, "\(habits.filter { !$0.isArchived }.count)")
+                    row(.analytics, "Аналитика", "chart.bar.xaxis", .blue, "")
                 }
                 Section {
-                    row("Настройки", "gearshape.fill", .gray, "") { SettingsView() }
+                    row(.settings, "Настройки", "gearshape.fill", .gray, "")
                 }
             }
             .navigationTitle("Ещё")
+            .navigationDestination(for: MoreRoute.self) { route in
+                switch route {
+                case .notes: NotesView()
+                case .favorites: FavoritesView()
+                case .habits: HabitsView()
+                case .analytics: AnalyticsView()
+                case .settings: SettingsView()
+                }
+            }
         }
     }
 
-    private func row<Destination: View>(_ title: String, _ symbol: String, _ color: Color, _ badge: String,
-                                        @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
+    private func row(_ route: MoreRoute, _ title: String, _ symbol: String, _ color: Color, _ badge: String) -> some View {
+        NavigationLink(value: route) {
             HStack(spacing: 14) {
                 IconBadge(symbol: symbol, color: color, size: 34)
                 Text(title).font(.body.weight(.medium))
@@ -87,6 +100,11 @@ struct SettingsView: View {
                     ShareLink(item: backupURL) { Label("Сохранить или отправить файл", systemImage: "square.and.arrow.up") }
                 }
                 Button("Удалить все данные", role: .destructive) { confirmWipe = true }
+                #if DEBUG
+                Button("Заполнить демо-данными (только отладка)") {
+                    Task { await DemoData.seedIfEmpty(context) }
+                }
+                #endif
             } header: {
                 Text("Данные")
             } footer: {

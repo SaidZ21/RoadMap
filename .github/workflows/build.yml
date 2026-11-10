@@ -5,17 +5,24 @@ on:
     paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  BUNDLE_ID: app.lifeos.personal.r4m2
+
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Build for simulator (no signing)
+
+      - name: Build for simulator (Debug)
         run: |
           xcodebuild -version
           status=0
@@ -24,32 +31,111 @@ jobs:
           echo "=== ERRORS (unique) ==="
           grep -E "error:" build.log | sed "s|$PWD/||" | sort -u | head -200 || true
           if [ "$status" -ne 0 ] && ! grep -q "error:" build.log; then tail -60 build.log; fi
-          echo "=== Swift files in repo: $(find LifeOS -name '*.swift' | wc -l), mentioned in compile steps: $(grep -oE '[A-Za-z]+\.swift' build.log | sort -u | wc -l) ==="
-          echo "=== warnings: $(grep -c 'warning:' build.log || true) ==="
-          grep -E "warning:" build.log | sed "s|$PWD/||" | sort -u | head -60 || true
-          ls -la build/Debug-iphonesimulator/LifeOS.app 2>/dev/null || true
+          echo "=== Swift warnings ==="
+          grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sed "s|$PWD/||" | sort -u | head -60 || true
           echo "=== xcodebuild exit status: $status ==="
           exit $status
-      - name: Launch in simulator (smoke test)
+
+      - name: Build unsigned IPA (Release, for Sideloadly / AltStore)
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']))")
+          status=0
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphoneos -configuration Release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > release.log 2>&1 || status=$?
+          grep -E "error:" release.log | sed "s|$PWD/||" | sort -u | head -100 || true
+          if [ "$status" -ne 0 ]; then tail -40 release.log; exit $status; fi
+          mkdir -p dist/Payload
+          cp -R build/Release-iphoneos/LifeOS.app dist/Payload/
+          (cd dist && zip -qry LifeOS.ipa Payload && rm -rf Payload)
+          (cd build/Debug-iphonesimulator && zip -qry ../../dist/LifeOS-simulator.zip LifeOS.app)
+          ls -la dist
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-ipa
+          path: dist/LifeOS.ipa
+          retention-days: 30
+
+      - name: Upload simulator app (for Appetize)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-simulator-app
+          path: dist/LifeOS-simulator.zip
+          retention-days: 30
+
+      - name: Run in simulator and take screenshots
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']))")
+          echo "Simulator: $UDID"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
+            --cellularMode active --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl ui "$UDID" appearance light
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/LifeOS.app
-          xcrun simctl launch "$UDID" com.example.lifeos
-          sleep 15
-          xcrun simctl io "$UDID" screenshot today.png || true
-          if xcrun simctl spawn "$UDID" launchctl list | grep -q "com.example.lifeos"; then
-            echo "=== APP IS RUNNING after 15s ==="
-          else
-            echo "=== APP IS NOT RUNNING (crashed on launch) ==="
-            for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 6000 "$f"; done
-            xcrun simctl spawn "$UDID" log show --last 1m --predicate 'process == "LifeOS"' --style compact | tail -40 || true
+
+          running() { xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE_ID"; }
+          crash_report() {
+            echo "=== APP IS NOT RUNNING (crashed) ==="
+            for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 8000 "$f"; done
+            xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "LifeOS"' --style compact | tail -60 || true
             exit 1
-          fi
-      - uses: actions/upload-artifact@v4
+          }
+          mkdir -p docs/screenshots
+          rm -f docs/screenshots/*.png
+          shot() {
+            xcrun simctl io "$UDID" screenshot "docs/screenshots/$1.png" > /dev/null
+            sips -Z 1100 "docs/screenshots/$1.png" > /dev/null
+          }
+          launch() {
+            xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" "$@" > /dev/null
+            sleep 5
+            running || crash_report
+          }
+
+          # 1. Первый запуск: приложение должно быть пустым и не падать
+          xcrun simctl launch "$UDID" "$BUNDLE_ID" > /dev/null
+          sleep 12
+          running || crash_report
+          shot 00-first-launch
+
+          # 2. Демо-данные (только Debug-сборка, только по аргументу)
+          launch -seedDemo YES
+          sleep 10
+          running || crash_report
+
+          launch -startTab 0; shot 01-today
+          launch -startTab 1; shot 02-roadmap
+          launch -startTab 2; shot 03-calendar
+          launch -startTab 3; shot 04-library
+          launch -startTab 4; shot 05-more
+          launch -startTab 4 -startScreen notes; shot 06-notes
+          launch -startTab 4 -startScreen favorites; shot 07-favorites
+          launch -startTab 4 -startScreen habits; shot 08-habits
+          launch -startTab 4 -startScreen analytics; shot 09-analytics
+          xcrun simctl ui "$UDID" appearance dark
+          launch -startTab 0; shot 10-today-dark
+          launch -startTab 2; shot 11-calendar-dark
+          echo "=== APP IS RUNNING, screenshots: ==="
+          ls -la docs/screenshots
+
+      - name: Upload screenshots
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: screenshot
-          path: today.png
+          name: screenshots
+          path: docs/screenshots
           if-no-files-found: ignore
+
+      - name: Commit screenshots to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -q -m "Update app screenshots [skip ci]"
+          for i in 1 2 3; do
+            git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep 5
+          done
+          exit 1
