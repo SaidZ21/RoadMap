@@ -49,7 +49,7 @@ struct RoadmapView: View {
                 }
             }
             .background { AppBackground() }
-            .navigationTitle("Roadmap")
+            .navigationTitle("Планы")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
