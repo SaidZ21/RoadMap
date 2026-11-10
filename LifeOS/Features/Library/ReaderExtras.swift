@@ -147,7 +147,8 @@ struct QuoteCard: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(tint)
             Text(highlight.text)
-                .font(.serif(.title3))
+                .font(.title3)
+                .fontDesign(.serif)
                 .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .lineLimit(lineLimit)
@@ -175,16 +176,9 @@ struct QuoteCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.card)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-        }
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
@@ -199,13 +193,12 @@ struct QuoteShareCard: View {
         VStack(alignment: .leading, spacing: 28) {
             Image(systemName: "quote.opening").font(.system(size: 54, weight: .bold)).foregroundStyle(.white.opacity(0.9))
             Text(text)
-                .font(.system(size: 40, weight: .medium))
-                .fontDesign(.serif)
+                .font(.system(size: 40, weight: .medium, design: .serif))
                 .lineSpacing(8)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             if !source.isEmpty {
-                Text(source).font(.system(size: 24, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
+                Text(source).font(.system(size: 24, weight: .medium)).foregroundStyle(.white.opacity(0.85))
             }
         }
         .padding(64)

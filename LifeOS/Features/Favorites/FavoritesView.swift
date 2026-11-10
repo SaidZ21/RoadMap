@@ -123,7 +123,7 @@ struct FavoritesView: View {
                 Button("Идея", systemImage: NoteKind.idea.symbol) { create(.idea) }
                 Button("Материал", systemImage: NoteKind.material.symbol) { create(.material) }
             } label: {
-                Image(systemName: "plus.circle.fill").font(.title3)
+                Image(systemName: "plus")
             }
             .accessibilityLabel("Добавить в избранное")
         }

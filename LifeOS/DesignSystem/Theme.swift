@@ -58,48 +58,40 @@ enum Haptics {
     static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
 
-enum Brand {
-    static let violet = Color(red: 0.42, green: 0.36, blue: 0.98)
-    static let purple = Color(red: 0.64, green: 0.38, blue: 0.96)
-    static let coral = Color(red: 0.99, green: 0.47, blue: 0.60)
-    static let gradient = LinearGradient(colors: [violet, purple, coral], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let softGradient = LinearGradient(colors: [violet.opacity(0.18), coral.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-}
-
 extension Color {
-    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+    fileprivate static func dynamic(light: UIColor, dark: UIColor) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
-    /// Основа фона под градиентом.
-    static let screen = dynamic(light: UIColor(red: 0.955, green: 0.955, blue: 0.98, alpha: 1),
-                                dark: UIColor(red: 0.035, green: 0.035, blue: 0.06, alpha: 1))
-    /// Полупрозрачная поверхность карточки поверх градиентного фона.
-    static let card = dynamic(light: UIColor(white: 1, alpha: 0.82), dark: UIColor(white: 1, alpha: 0.075))
-    static let cardStroke = dynamic(light: UIColor(white: 1, alpha: 0.9), dark: UIColor(white: 1, alpha: 0.10))
+    /// Тёплый бежевый фон приложения.
+    static let screen = dynamic(light: UIColor(red: 0.953, green: 0.929, blue: 0.886, alpha: 1),
+                                dark: UIColor(red: 0.106, green: 0.098, blue: 0.086, alpha: 1))
+    /// Поверхность карточки: светлый «бумажный» оттенок.
+    static let card = dynamic(light: UIColor(red: 0.988, green: 0.976, blue: 0.953, alpha: 1),
+                              dark: UIColor(red: 0.157, green: 0.145, blue: 0.129, alpha: 1))
+    static let cardStroke = dynamic(light: UIColor(red: 0.895, green: 0.86, blue: 0.795, alpha: 1),
+                                    dark: UIColor(white: 1, alpha: 0.08))
 }
 
-/// Фон приложения: мягкий цветной градиент, уходящий в спокойную основу.
-struct AppBackground: View {
-    @Environment(\.colorScheme) private var scheme
+/// Палитра: бежевая основа, тёмный «чернильный» цвет для акцентных блоков, терракотовый акцент, шалфей.
+enum Brand {
+    static let accent = Color.dynamic(light: UIColor(red: 0.71, green: 0.35, blue: 0.235, alpha: 1),
+                                      dark: UIColor(red: 0.88, green: 0.57, blue: 0.44, alpha: 1))
+    static let sage = Color.dynamic(light: UIColor(red: 0.42, green: 0.52, blue: 0.40, alpha: 1),
+                                    dark: UIColor(red: 0.60, green: 0.70, blue: 0.57, alpha: 1))
+    static let ink = Color.dynamic(light: UIColor(red: 0.176, green: 0.153, blue: 0.133, alpha: 1),
+                                   dark: UIColor(red: 0.215, green: 0.198, blue: 0.176, alpha: 1))
+    static let cream = Color(red: 0.98, green: 0.96, blue: 0.92)
+    // Прежние имена оставлены, чтобы экраны использовали новую палитру без правок.
+    static let violet = accent
+    static let purple = accent
+    static let coral = sage
+    static let gradient = LinearGradient(colors: [ink, ink], startPoint: .top, endPoint: .bottom)
+}
 
+/// Фон приложения: ровный тёплый бежевый.
+struct AppBackground: View {
     var body: some View {
-        let base = Color.screen
-        let colors: [Color] = scheme == .dark
-            ? [Color(red: 0.20, green: 0.14, blue: 0.48), Color(red: 0.08, green: 0.15, blue: 0.40), Color(red: 0.36, green: 0.10, blue: 0.32),
-               Color(red: 0.07, green: 0.06, blue: 0.16), Color(red: 0.06, green: 0.07, blue: 0.15), Color(red: 0.11, green: 0.05, blue: 0.14),
-               base, base, base]
-            : [Color(red: 0.84, green: 0.82, blue: 1.0), Color(red: 0.82, green: 0.91, blue: 1.0), Color(red: 1.0, green: 0.85, blue: 0.92),
-               Color(red: 0.94, green: 0.93, blue: 1.0), Color(red: 0.95, green: 0.96, blue: 1.0), Color(red: 1.0, green: 0.94, blue: 0.96),
-               base, base, base]
-        // Два линейных градиента вместо MeshGradient: тот же вид, но без нагрузки на отрисовку.
-        ZStack {
-            LinearGradient(colors: Array(colors.prefix(3)), startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [.init(color: base.opacity(0), location: 0),
-                                   .init(color: base.opacity(0.75), location: 0.32),
-                                   .init(color: base, location: 0.58)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
+        Color.screen.ignoresSafeArea()
     }
 }
 
@@ -159,7 +151,7 @@ struct GradientButtonStyle: ButtonStyle {
             .padding(.vertical, 13)
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity)
-            .background(Brand.gradient, in: Capsule())
+            .background(Brand.accent, in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
@@ -247,7 +239,7 @@ struct SectionTitle<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.title2.weight(.bold))
+            Text(title).font(.title2.weight(.semibold)).fontDesign(.serif)
             Spacer()
             trailing
         }
@@ -271,14 +263,13 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: symbol)
-                .font(.system(size: 40, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 104, height: 104)
-                .background(Brand.gradient, in: Circle())
-                .shadow(color: Brand.purple.opacity(0.4), radius: 22, y: 12)
+                .font(.system(size: 38, weight: .regular))
+                .foregroundStyle(Brand.accent)
+                .frame(width: 100, height: 100)
+                .background(Brand.accent.opacity(0.12), in: Circle())
                 .padding(.bottom, 6)
                 .accessibilityHidden(true)
-            Text(title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
+            Text(title).font(.title2.weight(.semibold)).fontDesign(.serif).multilineTextAlignment(.center)
             Text(message).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
@@ -322,6 +313,7 @@ struct Chip: View {
         .padding(.vertical, 7)
         .foregroundStyle(isSelected ? Color.white : Color.primary)
         .background(isSelected ? AnyShapeStyle(color) : AnyShapeStyle(Color.card), in: Capsule())
+        .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Color.cardStroke, lineWidth: 1) }
     }
 }
 

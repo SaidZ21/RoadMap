@@ -9,6 +9,7 @@ private struct EditorChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .screenBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
