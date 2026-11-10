@@ -20,9 +20,13 @@ jobs:
           xcodebuild -version
           status=0
           xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphonesimulator -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build -quiet > build.log 2>&1 || status=$?
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || status=$?
           echo "=== ERRORS (unique) ==="
           grep -E "error:" build.log | sed "s|$PWD/||" | sort -u | head -200 || true
           if [ "$status" -ne 0 ] && ! grep -q "error:" build.log; then tail -60 build.log; fi
+          echo "=== Swift files in repo: $(find LifeOS -name '*.swift' | wc -l), mentioned in compile steps: $(grep -oE '[A-Za-z]+\.swift' build.log | sort -u | wc -l) ==="
+          echo "=== warnings: $(grep -c 'warning:' build.log || true) ==="
+          grep -E "warning:" build.log | sed "s|$PWD/||" | sort -u | head -60 || true
+          ls -la build/Debug-iphonesimulator/LifeOS.app 2>/dev/null || true
           echo "=== xcodebuild exit status: $status ==="
           exit $status
