@@ -126,6 +126,7 @@ jobs:
           launch -startTab 1 -startBook epub; sleep 4; shot 06-reader-epub; cpu reader-epub
           launch -startTab 1 -startBook epub -demoSelect YES; sleep 5; shot 07-reader-epub-selection
           launch -startTab 1 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 08-reader-epub-saved
+          launch -startTab 1 -startBook pdf; sleep 5; shot 09a-reader-pdf-text-mode
           launch -startTab 1 -startBook pdf -demoSelect YES; sleep 4; shot 09-reader-pdf-selection
           launch -startTab 1 -startBook pdf -demoSelect YES -demoFavorite YES; sleep 4; shot 10-reader-pdf-saved
 

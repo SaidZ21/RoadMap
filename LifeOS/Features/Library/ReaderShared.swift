@@ -18,18 +18,44 @@ struct ReaderView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var openedAt = Date()
+    /// Для PDF: показывать адаптированный под экран текст (true) или исходные страницы (false).
+    @State private var textMode: Bool
+    @State private var reflow: EPUBManifest?
+    @State private var noTextLayer = false
 
     private var book: Book { request.book }
+    private var modeKey: String { "pdfTextMode-" + book.uid.uuidString }
+
+    init(request: ReaderRequest) {
+        self.request = request
+        var preferText = UserDefaults.standard.object(forKey: "pdfTextMode-" + request.book.uid.uuidString) as? Bool ?? true
+        // Цитата или закладка открываются в том режиме, в котором были созданы.
+        switch request.target {
+        case .highlight(let highlight): preferText = highlight.pageIndex < 0
+        case .bookmark(let bookmark): preferText = bookmark.pageIndex < 0
+        case nil: break
+        }
+        _textMode = State(initialValue: preferText)
+    }
 
     var body: some View {
         NavigationStack {
             Group {
                 switch book.format {
                 case .pdf:
-                    if FileManager.default.fileExists(atPath: book.fileURL.path) {
-                        PDFReaderView(book: book, target: request.target)
-                    } else {
+                    if !FileManager.default.fileExists(atPath: book.fileURL.path) {
                         missing
+                    } else if !textMode {
+                        PDFReaderView(book: book, target: request.target)
+                    } else if let reflow {
+                        EPUBReaderView(book: book, manifest: reflow, target: request.target)
+                    } else {
+                        VStack(spacing: 14) {
+                            ProgressView()
+                            Text("Адаптирую книгу под экран…").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.screen.ignoresSafeArea())
                     }
                 case .epub:
                     if let manifest = BookImporter.loadManifest(for: book.directory), !manifest.spine.isEmpty {
@@ -41,11 +67,34 @@ struct ReaderView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Закрыть книгу")
+                    if book.format == .pdf {
+                        Button {
+                            textMode.toggle()
+                            UserDefaults.standard.set(textMode, forKey: modeKey)
+                        } label: {
+                            Image(systemName: textMode ? "doc.richtext" : "text.alignleft")
+                        }
+                        .accessibilityLabel(textMode ? "Показать исходные страницы PDF" : "Показать текст, адаптированный под экран")
+                    }
                 }
             }
+        }
+        .task(id: textMode) {
+            guard book.format == .pdf, textMode, reflow == nil else { return }
+            if let manifest = await PDFReflow.ensure(directory: book.directory, pdf: book.fileURL) {
+                reflow = manifest
+            } else {
+                noTextLayer = true
+                textMode = false
+            }
+        }
+        .alert("Текст не найден", isPresented: $noTextLayer) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("В этом PDF нет текстового слоя — скорее всего, это скан. Книга открыта в исходном виде.")
         }
         .onAppear {
             openedAt = Date()
