@@ -72,6 +72,14 @@ struct RootView: View {
             if phase == .background { try? context.save() }
             if phase != .inactive { NotificationService.refresh(context) }
         }
+        .task {
+            // Автосохранение SwiftData срабатывает не сразу; при принудительном закрытии приложения
+            // свежие изменения терялись, поэтому несохранённое записывается каждые две секунды.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                if context.hasChanges { try? context.save() }
+            }
+        }
         #if DEBUG
         .task {
             // Демо-данные появляются только в отладочной сборке и только по аргументу `-seedDemo YES`.

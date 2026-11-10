@@ -13,6 +13,11 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var importErrors: [String] = []
     @State private var reading: ReaderRequest?
+    @State private var quoteDetail: Highlight?
+
+    private var recentQuotes: [Highlight] {
+        Array(highlights.filter(\.isFavorite).sorted { $0.createdAt > $1.createdAt }.prefix(8))
+    }
 
     private var filtered: [Book] {
         books.filter { book in
@@ -76,6 +81,14 @@ struct LibraryView: View {
                 Text(importErrors.joined(separator: "\n"))
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+            .sheet(item: $quoteDetail) { quote in
+                QuoteDetailView(highlight: quote) {
+                    guard let book = quote.book else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        reading = ReaderRequest(book: book, target: .highlight(quote))
+                    }
+                }
+            }
             #if DEBUG
             .task {
                 // Для автоматических скриншотов: `-startBook pdf|epub` сразу открывает книгу.
@@ -96,6 +109,7 @@ struct LibraryView: View {
                         ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                     }
                     ReadingGoalCard(sessions: sessions)
+                    if !recentQuotes.isEmpty { quotesCarousel }
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -147,6 +161,31 @@ struct LibraryView: View {
             .padding(.bottom, 24)
         }
         .searchable(text: $search, prompt: "Книги, авторы, выделения")
+    }
+
+    /// Последние сохранённые цитаты — главный результат чтения — прямо в библиотеке.
+    private var quotesCarousel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Мои цитаты") {
+                NavigationLink {
+                    FavoritesView()
+                } label: {
+                    Text("Все").font(.subheadline.weight(.semibold))
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(recentQuotes) { quote in
+                        Button { quoteDetail = quote } label: {
+                            QuoteCard(highlight: quote, lineLimit: 5).frame(width: 290)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollClipDisabled()
+        }
     }
 
     private func importBooks(_ urls: [URL]) {

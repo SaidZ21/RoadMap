@@ -77,7 +77,7 @@ struct HighlightSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(highlight.text).font(.callout).italic().lineLimit(8)
+                    Text(highlight.text).font(.callout).fontDesign(.serif).lineLimit(8)
                     if !highlight.locationTitle.isEmpty {
                         Text(highlight.locationTitle).font(.caption).foregroundStyle(.secondary)
                     }

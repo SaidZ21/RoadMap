@@ -91,9 +91,9 @@ struct AnalyticsView: View {
 
                     summary
 
-                    chartCard("Выполненные задачи", series: taskSeries, color: .blue, unit: "")
+                    chartCard("Выполненные задачи", series: taskSeries, color: Brand.violet, unit: "")
                     if !activeHabits.isEmpty { habitsCard }
-                    chartCard("Чтение, минут в день", series: readingSeries, color: .orange, unit: "мин")
+                    chartCard("Чтение, минут в день", series: readingSeries, color: Brand.coral, unit: "мин")
                     if !goals.isEmpty { goalsCard }
                     if !books.isEmpty { readingCard }
                 }

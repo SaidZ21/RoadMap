@@ -26,7 +26,7 @@ private let epubScript = #"""
       'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 !important;' +
       'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
       'overflow-wrap:break-word;max-width:100% !important;width:auto !important;height:auto !important;' +
-      '-webkit-column-count:auto !important;-webkit-user-select:text;}' +
+      '-webkit-column-count:auto !important;-webkit-user-select:text;font-family:ui-serif,"New York",Georgia,serif;}' +
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
       'a{color:' + link + ' !important;}' +
@@ -588,6 +588,7 @@ struct EPUBReaderView: View {
             bookmark.scroll = controller.fraction
             context.insert(bookmark)
         }
+        try? context.save()
         Haptics.tap()
     }
 
@@ -604,6 +605,7 @@ struct EPUBReaderView: View {
         context.insert(highlight)
         controller.apply(highlight)
         controller.clearSelection()
+        try? context.save()
         hintSeen = true
         if favorite {
             Haptics.success()
