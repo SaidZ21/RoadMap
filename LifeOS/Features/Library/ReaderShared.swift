@@ -260,7 +260,6 @@ struct CoverView: View {
                 }
             }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 5, y: 3)
         .task(id: book.uid) {
             guard let url = book.coverURL else { return }
             image = ImageLoader.cached(url)

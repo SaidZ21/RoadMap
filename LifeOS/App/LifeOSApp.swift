@@ -76,7 +76,7 @@ struct RootView: View {
             // Автосохранение SwiftData срабатывает не сразу; при принудительном закрытии приложения
             // свежие изменения терялись, поэтому несохранённое записывается каждые две секунды.
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(3))
                 if context.hasChanges { try? context.save() }
             }
         }

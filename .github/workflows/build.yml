@@ -87,6 +87,10 @@ jobs:
             xcrun simctl io "$UDID" screenshot "docs/screenshots/$1.png" > /dev/null
             sips -Z 1100 "docs/screenshots/$1.png" > /dev/null
           }
+          cpu() {
+            PID=$(pgrep -f "LifeOS.app/LifeOS" | head -1)
+            echo "=== CPU idle, $1: $(top -l 3 -s 2 -pid "$PID" -stats cpu | tail -1 | tr -d ' ')% ==="
+          }
           launch() {
             xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" \
               -AppleLanguages "(ru)" -AppleLocale ru_RU "$@" > /dev/null
@@ -105,19 +109,19 @@ jobs:
           sleep 10
           running || crash_report
 
-          launch -startTab 0; shot 01-today
+          launch -startTab 0; shot 01-today; cpu today
           launch -startTab 1; shot 02-roadmap
           launch -startTab 2; shot 03-calendar
-          launch -startTab 3; shot 04-library
+          launch -startTab 3; shot 04-library; cpu library
 
           # Главная функция: выделение текста в книге и сохранение цитаты в избранное
-          launch -startTab 3 -startBook epub; sleep 4; shot 05-reader-epub
+          launch -startTab 3 -startBook epub; sleep 4; shot 05-reader-epub; cpu reader-epub
           launch -startTab 3 -startBook epub -demoSelect YES; sleep 5; shot 06-reader-epub-selection
           launch -startTab 3 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 07-reader-epub-saved
           launch -startTab 3 -startBook pdf -demoSelect YES; sleep 4; shot 08-reader-pdf-selection
           launch -startTab 3 -startBook pdf -demoSelect YES -demoFavorite YES; sleep 4; shot 09-reader-pdf-saved
 
-          launch -startTab 4 -startScreen favorites; shot 10-favorites
+          launch -startTab 4 -startScreen favorites; shot 10-favorites; cpu favorites
           launch -startTab 4 -startScreen notes; shot 11-notes
           launch -startTab 4 -startScreen habits; shot 12-habits
           launch -startTab 4 -startScreen analytics; shot 13-analytics

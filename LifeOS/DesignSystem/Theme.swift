@@ -91,18 +91,21 @@ struct AppBackground: View {
             : [Color(red: 0.84, green: 0.82, blue: 1.0), Color(red: 0.82, green: 0.91, blue: 1.0), Color(red: 1.0, green: 0.85, blue: 0.92),
                Color(red: 0.94, green: 0.93, blue: 1.0), Color(red: 0.95, green: 0.96, blue: 1.0), Color(red: 1.0, green: 0.94, blue: 0.96),
                base, base, base]
-        MeshGradient(width: 3, height: 3,
-                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.42], [0.55, 0.36], [1, 0.46], [0, 1], [0.5, 1], [1, 1]],
-                     colors: colors)
-            .background(base)
-            .ignoresSafeArea()
+        // Два линейных градиента вместо MeshGradient: тот же вид, но без нагрузки на отрисовку.
+        ZStack {
+            LinearGradient(colors: Array(colors.prefix(3)), startPoint: .leading, endPoint: .trailing)
+            LinearGradient(stops: [.init(color: base.opacity(0), location: 0),
+                                   .init(color: base.opacity(0.75), location: 0.32),
+                                   .init(color: base, location: 0.58)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
     }
 }
 
 private struct CardModifier: ViewModifier {
     let padding: CGFloat
     let radius: CGFloat
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
@@ -111,7 +114,6 @@ private struct CardModifier: ViewModifier {
             .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(Color.card)
-                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.07), radius: 16, y: 8)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1)
@@ -145,7 +147,6 @@ extension View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Brand.gradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .shadow(color: Brand.purple.opacity(0.35), radius: 18, y: 10)
     }
 }
 
@@ -159,7 +160,6 @@ struct GradientButtonStyle: ButtonStyle {
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity)
             .background(Brand.gradient, in: Capsule())
-            .shadow(color: Brand.purple.opacity(0.35), radius: 10, y: 5)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
