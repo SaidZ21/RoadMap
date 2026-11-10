@@ -1,0 +1,336 @@
+import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
+
+struct LibraryView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Book.addedAt, order: .reverse) private var books: [Book]
+    @Query private var highlights: [Highlight]
+    @State private var search = ""
+    @State private var status: BookStatus?
+    @State private var showImporter = false
+    @State private var isImporting = false
+    @State private var importErrors: [String] = []
+    @State private var reading: ReaderRequest?
+
+    private var filtered: [Book] {
+        books.filter { book in
+            if let status, book.status != status { return false }
+            if search.isEmpty { return true }
+            return book.title.localizedCaseInsensitiveContains(search) || book.author.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    private var matchingHighlights: [Highlight] {
+        guard search.count >= 2 else { return [] }
+        return highlights.filter {
+            $0.text.localizedCaseInsensitiveContains(search) || $0.comment.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    private var current: Book? {
+        books.filter { $0.status == .reading && $0.lastOpenedAt != nil }
+            .max { ($0.lastOpenedAt ?? .distantPast) < ($1.lastOpenedAt ?? .distantPast) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if books.isEmpty {
+                    EmptyStateView(symbol: "books.vertical", title: "Библиотека пуста",
+                                   message: "Импортируйте книги в формате EPUB или PDF из приложения «Файлы» и читайте их здесь.",
+                                   actionTitle: "Импортировать книгу") { showImporter = true }
+                } else {
+                    content
+                }
+            }
+            .background(Color.screen.ignoresSafeArea())
+            .navigationTitle("Библиотека")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showImporter = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                        .accessibilityLabel("Импортировать книгу")
+                        .disabled(isImporting)
+                }
+            }
+            .overlay {
+                if isImporting {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Импорт…").font(.subheadline)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf, .epub], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls): importBooks(urls)
+                case .failure(let error): importErrors = [error.localizedDescription]
+                }
+            }
+            .alert("Не всё удалось импортировать", isPresented: Binding(get: { !importErrors.isEmpty }, set: { if !$0 { importErrors = [] } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(importErrors.joined(separator: "\n"))
+            }
+            .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+        }
+    }
+
+    private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                if search.isEmpty, status == nil, let book = current {
+                    ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button { status = nil } label: { Chip(title: "Все", isSelected: status == nil) }
+                        ForEach(BookStatus.allCases, id: \.self) { value in
+                            Button { status = status == value ? nil : value } label: {
+                                Chip(title: value.title, isSelected: status == value)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 160), spacing: 16, alignment: .top)], spacing: 22) {
+                    ForEach(filtered) { book in
+                        NavigationLink {
+                            BookDetailView(book: book)
+                        } label: {
+                            BookCell(book: book)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Читать", systemImage: "book") { reading = ReaderRequest(book: book) }
+                            Button("Удалить", systemImage: "trash", role: .destructive) { DataService.delete(book, context) }
+                        }
+                    }
+                }
+                if filtered.isEmpty {
+                    Text("Книг не найдено").foregroundStyle(.secondary)
+                }
+
+                if !matchingHighlights.isEmpty {
+                    SectionTitle("Найдено в выделениях")
+                    VStack(spacing: 12) {
+                        ForEach(matchingHighlights.prefix(30)) { highlight in
+                            Button {
+                                if let book = highlight.book { reading = ReaderRequest(book: book, target: .highlight(highlight)) }
+                            } label: {
+                                HighlightRow(highlight: highlight)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .card()
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 24)
+        }
+        .searchable(text: $search, prompt: "Книги, авторы, выделения")
+    }
+
+    private func importBooks(_ urls: [URL]) {
+        isImporting = true
+        Task {
+            var errors: [String] = []
+            for url in urls {
+                do {
+                    let imported = try await BookImporter.importBook(from: url)
+                    let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
+                    book.fileName = imported.fileName
+                    book.coverName = imported.coverName
+                    book.pageCount = imported.pageCount
+                    context.insert(book)
+                } catch {
+                    errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            try? context.save()
+            isImporting = false
+            importErrors = errors
+            if errors.isEmpty { Haptics.success() }
+        }
+    }
+}
+
+struct BookCell: View {
+    let book: Book
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CoverView(book: book)
+            if book.progress > 0, book.status != .finished {
+                ProgressBar(progress: book.progress, height: 3)
+            }
+            Text(book.title).font(.caption.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+            HStack(spacing: 4) {
+                if book.status == .finished {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                Text(book.author.isEmpty ? book.format.title : book.author).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ContinueReadingCard: View {
+    let book: Book
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                CoverView(book: book).frame(width: 64)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Продолжить чтение").font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    Text(book.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    if !book.author.isEmpty {
+                        Text(book.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    HStack(spacing: 8) {
+                        ProgressBar(progress: book.progress, height: 4)
+                        Text("\(Int((book.progress * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct BookDetailView: View {
+    @Bindable var book: Book
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var reading: ReaderRequest?
+    @State private var newNote: Note?
+    @State private var confirmDelete = false
+
+    private var readingSeconds: Int { (book.sessions ?? []).map(\.seconds).reduce(0, +) }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(alignment: .top, spacing: 16) {
+                    CoverView(book: book).frame(width: 96)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(book.title).font(.title3.weight(.bold))
+                        if !book.author.isEmpty { Text(book.author).foregroundStyle(.secondary) }
+                        Text("\(book.format.title) · \(book.format == .pdf ? "\(book.pageCount) стр." : "\(book.pageCount) разд.")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            ProgressBar(progress: book.progress, height: 5)
+                            Text("\(Int((book.progress * 100).rounded()))%").font(.caption.monospacedDigit())
+                        }
+                        .padding(.top, 4)
+                        if readingSeconds > 0 {
+                            Label(durationText(seconds: readingSeconds), systemImage: "clock").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                Button {
+                    reading = ReaderRequest(book: book)
+                } label: {
+                    Label(book.progress > 0 && book.status != .finished ? "Продолжить чтение" : "Читать", systemImage: "book")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .listRowSeparator(.hidden)
+            }
+
+            Section("О книге") {
+                TextField("Название", text: $book.title)
+                TextField("Автор", text: $book.author)
+                Picker("Статус", selection: $book.status) {
+                    ForEach(BookStatus.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if let started = book.startedAt {
+                    LabeledContent("Начата", value: started.formatted(date: .abbreviated, time: .omitted))
+                }
+                if let finished = book.finishedAt {
+                    LabeledContent("Прочитана", value: finished.formatted(date: .abbreviated, time: .omitted))
+                }
+            }
+
+            if !book.bookmarkList.isEmpty {
+                Section("Закладки") {
+                    ForEach(book.bookmarkList) { bookmark in
+                        Button {
+                            reading = ReaderRequest(book: book, target: .bookmark(bookmark))
+                        } label: {
+                            Label(bookmark.title, systemImage: "bookmark.fill")
+                        }
+                        .tint(.primary)
+                        .swipeActions {
+                            Button("Удалить", role: .destructive) { context.delete(bookmark) }
+                        }
+                    }
+                }
+            }
+
+            Section("Выделения и цитаты") {
+                if book.highlightList.isEmpty {
+                    Text("Выделите текст во время чтения, чтобы сохранить его здесь.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(book.highlightList) { highlight in
+                    Button {
+                        reading = ReaderRequest(book: book, target: .highlight(highlight))
+                    } label: {
+                        HighlightRow(highlight: highlight, showBook: false)
+                    }
+                    .tint(.primary)
+                    .swipeActions(edge: .trailing) {
+                        Button("Удалить", role: .destructive) { DataService.delete(highlight, context) }
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button(highlight.isFavorite ? "Убрать" : "В избранное", systemImage: "star") { highlight.isFavorite.toggle() }.tint(.yellow)
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    let note = Note(kind: .note, title: "Заметки: \(book.title)")
+                    context.insert(note)
+                    DataService.link(EntityRef(kind: .note, id: note.uid), EntityRef(kind: .book, id: book.uid), context)
+                    newNote = note
+                } label: {
+                    Label("Новая заметка к книге", systemImage: "square.and.pencil")
+                }
+            }
+
+            LinksSection(owner: EntityRef(kind: .book, id: book.uid))
+
+            Section {
+                Button("Удалить книгу", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .navigationTitle("Книга")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+        .sheet(item: $newNote) { note in
+            NavigationStack { NoteEditorView(note: note, isModal: true) }
+        }
+        .confirmationDialog("Удалить книгу вместе с файлом, закладками и выделениями?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                DataService.delete(book, context)
+                dismiss()
+            }
+        }
+    }
+}
