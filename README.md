@@ -14,4 +14,4 @@ Personal Life OS — личное iOS-приложение: цели и этап
 2. В настройках target LifeOS выбрать свою команду (Signing & Capabilities) и задать уникальный Bundle ID.
 3. Выбрать iPhone или симулятор и нажать Run.
 
-Проект ещё не собирался в Xcode — см. «Состояние проверки» в `PROJECT_CONTEXT.md`.
+Без Mac проект собирается в GitHub Actions (вкладка Actions → iOS build) — см. «Состояние проверки» в `PROJECT_CONTEXT.md`.
