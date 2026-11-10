@@ -1,7 +1,7 @@
 # Запасной вариант: если LifeOS.xcodeproj не открывается, выполните `brew install xcodegen && xcodegen`.
 name: LifeOS
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: app.lifeos.personal
   deploymentTarget:
     iOS: "18.0"
   developmentLanguage: ru
@@ -12,7 +12,7 @@ targets:
     sources: [LifeOS]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.lifeos
+        PRODUCT_BUNDLE_IDENTIFIER: app.lifeos.personal.r4m2
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Life OS
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
