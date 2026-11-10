@@ -266,8 +266,8 @@ enum DemoData {
 
         let size = CGSize(width: 600, height: 900)
         let cover = UIGraphicsImageRenderer(size: size).image { context in
-            let colors = [UIColor(red: 0.42, green: 0.36, blue: 0.98, alpha: 1).cgColor,
-                          UIColor(red: 0.99, green: 0.47, blue: 0.60, alpha: 1).cgColor] as CFArray
+            let colors = [UIColor(red: 0.71, green: 0.35, blue: 0.235, alpha: 1).cgColor,
+                          UIColor(red: 0.36, green: 0.20, blue: 0.15, alpha: 1).cgColor] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
                 context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
             }
@@ -305,7 +305,7 @@ enum DemoData {
         let data = UIGraphicsPDFRenderer(bounds: bounds, format: format).pdfData { context in
             context.beginPage()
             let title = NSAttributedString(string: "Маленькие\nшаги", attributes: [
-                .font: UIFont.systemFont(ofSize: 44, weight: .heavy), .foregroundColor: UIColor.systemIndigo])
+                .font: UIFont.systemFont(ofSize: 44, weight: .heavy), .foregroundColor: UIColor(red: 0.71, green: 0.35, blue: 0.235, alpha: 1)])
             title.draw(in: CGRect(x: 40, y: 160, width: 340, height: 140))
             NSAttributedString(string: "Демо-книга Life OS", attributes: [
                 .font: UIFont.systemFont(ofSize: 16), .foregroundColor: UIColor.darkGray

@@ -137,7 +137,7 @@ struct TodayView: View {
                 Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white.opacity(0.8))
-                Text(greeting).font(.largeTitle.weight(.bold)).foregroundStyle(.white)
+                Text(greeting).font(.largeTitle.weight(.semibold)).fontDesign(.serif).foregroundStyle(Brand.cream)
                 Text(summaryText)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.9))
@@ -148,7 +148,7 @@ struct TodayView: View {
                     Circle().stroke(.white.opacity(0.25), lineWidth: 9)
                     Circle()
                         .trim(from: 0, to: max(0.001, Double(doneCount) / Double(totalCount)))
-                        .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .stroke(Brand.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.spring(duration: 0.6), value: doneCount)
                     Text("\(Int((Double(doneCount) / Double(totalCount) * 100).rounded()))%")
@@ -179,53 +179,45 @@ struct TodayView: View {
     }
 
     private var quickActions: some View {
-        HStack(alignment: .top, spacing: 0) {
-                quickButton("Задача", "checkmark.circle", .blue) {
-                    let task = TaskItem(title: "")
-                    task.scheduledAt = today
-                    context.insert(task)
-                    sheet = .task(task)
-                }
-                quickButton("Событие", "calendar.badge.plus", .red) {
-                    let cal = Calendar.current
-                    let hour = min(cal.component(.hour, from: Date()) + 1, 23)
-                    let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today
-                    let event = Event(title: "", start: start, end: start.addingTimeInterval(3600))
-                    context.insert(event)
-                    sheet = .event(event, nil)
-                }
-                quickButton("Заметка", "square.and.pencil", .orange) {
-                    let note = Note(kind: .note)
-                    context.insert(note)
-                    sheet = .note(note)
-                }
-                quickButton("Мысль", "lightbulb", .yellow) {
-                    let note = Note(kind: .thought)
-                    note.isFavorite = true
-                    context.insert(note)
-                    sheet = .note(note)
-                }
-                quickButton("Привычка", "repeat", .green) {
-                    let habit = Habit(name: "", order: DataService.nextOrder(allHabits) { $0.order })
-                    context.insert(habit)
-                    sheet = .habit(habit)
-                }
+        HStack(spacing: 10) {
+            quickButton("Задача", "checkmark.circle") {
+                let task = TaskItem(title: "")
+                task.scheduledAt = today
+                context.insert(task)
+                sheet = .task(task)
             }
+            quickButton("Событие", "calendar.badge.plus") {
+                let cal = Calendar.current
+                let hour = min(cal.component(.hour, from: Date()) + 1, 23)
+                let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today
+                let event = Event(title: "", start: start, end: start.addingTimeInterval(3600))
+                context.insert(event)
+                sheet = .event(event, nil)
+            }
+            quickButton("Заметка", "square.and.pencil") {
+                let note = Note(kind: .note)
+                context.insert(note)
+                sheet = .note(note)
+            }
+            quickButton("Привычка", "repeat") {
+                let habit = Habit(name: "", order: DataService.nextOrder(allHabits) { $0.order })
+                context.insert(habit)
+                sheet = .habit(habit)
+            }
+        }
     }
 
-    private func quickButton(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    /// Единый стиль быстрых действий: спокойная плитка с акцентным значком.
+    private func quickButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: symbol).font(.title3).foregroundStyle(Brand.accent)
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, 14)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1) }
         }
         .buttonStyle(.plain)
     }
@@ -252,7 +244,13 @@ struct TodayView: View {
 
     private var scheduleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Расписание")
+            SectionTitle("Расписание") {
+                NavigationLink {
+                    CalendarView()
+                } label: {
+                    Label("Календарь", systemImage: "calendar").font(.subheadline.weight(.medium))
+                }
+            }
             VStack(spacing: 12) {
                 ForEach(allDay + schedule) { item in
                     AgendaRow(item: item) { open(item) }

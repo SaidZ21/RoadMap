@@ -55,7 +55,7 @@ struct HabitsView: View {
         .background { AppBackground() }
         .navigationTitle("Привычки")
         .toolbar {
-            Button(action: add) { Image(systemName: "plus.circle.fill").font(.title3) }
+            Button(action: add) { Image(systemName: "plus") }
                 .accessibilityLabel("Добавить привычку")
         }
         .sheet(item: $editing) { habit in

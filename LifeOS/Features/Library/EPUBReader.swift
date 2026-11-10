@@ -19,9 +19,9 @@ private let epubScript = #"""
 
   window.lifeosSetTheme = function (theme, scale) {
     var dark = theme === 'dark';
-    var fg = dark ? '#E8E8ED' : (theme === 'sepia' ? '#3B2F20' : '#1C1C1E');
-    var bg = dark ? '#000000' : (theme === 'sepia' ? '#F6EEDB' : '#FFFFFF');
-    var link = dark ? '#9C8FFF' : '#5B4BF0';
+    var fg = dark ? '#E9E3D8' : (theme === 'sepia' ? '#3B2F20' : '#2D2722');
+    var bg = dark ? '#1B1916' : (theme === 'sepia' ? '#F1E6CC' : '#FCF9F3');
+    var link = dark ? '#E0906F' : '#B5593C';
     var css = 'html{-webkit-text-size-adjust:' + scale + '% !important;background:' + bg + ' !important;}' +
       'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 !important;' +
       'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
@@ -30,7 +30,7 @@ private let epubScript = #"""
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
       'a{color:' + link + ' !important;}' +
-      '::selection{background:rgba(123,104,255,0.35);}' +
+      '::selection{background:rgba(181,89,60,0.28);}' +
       '.lifeos-hl{border-radius:3px;cursor:pointer;}';
     if (theme !== 'light') {
       css += 'body *:not(.lifeos-hl):not(a){color:' + fg + ' !important;background-color:transparent !important;}';
@@ -171,9 +171,9 @@ enum ReaderTheme: String, CaseIterable {
 
     var background: UIColor {
         switch self {
-        case .dark: .black
-        case .sepia: UIColor(red: 0.965, green: 0.933, blue: 0.859, alpha: 1)
-        default: .white
+        case .dark: UIColor(red: 0.106, green: 0.098, blue: 0.086, alpha: 1)
+        case .sepia: UIColor(red: 0.945, green: 0.902, blue: 0.80, alpha: 1)
+        default: UIColor(red: 0.988, green: 0.976, blue: 0.953, alpha: 1)
         }
     }
 }

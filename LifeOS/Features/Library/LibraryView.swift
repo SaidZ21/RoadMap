@@ -54,7 +54,7 @@ struct LibraryView: View {
             .navigationTitle("Библиотека")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showImporter = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                    Button { showImporter = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Импортировать книгу")
                         .disabled(isImporting)
                 }

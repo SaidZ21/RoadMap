@@ -63,7 +63,7 @@ struct RoadmapView: View {
                         }
                         Button("Задача во «Входящие»", systemImage: "tray.and.arrow.down", action: addInboxTask)
                     } label: {
-                        Image(systemName: "plus.circle.fill").font(.title3)
+                        Image(systemName: "plus")
                     }
                     .accessibilityLabel("Добавить")
                 }

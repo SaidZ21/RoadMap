@@ -59,7 +59,7 @@ final class PDFReaderController {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
-        pdfView.backgroundColor = .secondarySystemBackground
+        pdfView.backgroundColor = UIColor(Color.screen)
         pdfView.pageShadowsEnabled = false
 
         let tap = UITapGestureRecognizer(target: tapHandler, action: #selector(PDFTapHandler.handle(_:)))
@@ -259,7 +259,7 @@ struct PDFReaderView: View {
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground).ignoresSafeArea()
+            Color.screen.ignoresSafeArea()
             if controller.failed {
                 EmptyStateView(symbol: "exclamationmark.triangle", title: "Не удалось открыть PDF", message: "Файл повреждён или не поддерживается.")
             } else {
