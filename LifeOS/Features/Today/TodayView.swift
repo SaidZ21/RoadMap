@@ -26,7 +26,9 @@ struct TodayView: View {
     @Query(filter: #Predicate<Highlight> { $0.isFavorite }, sort: \Highlight.createdAt) private var quotes: [Highlight]
     @State private var sheet: Sheet?
     @State private var reading: ReaderRequest?
+    @Query(filter: #Predicate<Note> { $0.isFavorite }, sort: \Note.createdAt) private var favoriteNotes: [Note]
     @State private var quoteDetail: Highlight?
+    @State private var shuffle = 0
     @State private var now = Date()
 
     private var today: Date { now.startOfDay }
@@ -75,13 +77,7 @@ struct TodayView: View {
                     if isEmptySystem {
                         welcome
                     } else {
-                        if let quote = quoteOfTheDay {
-                            VStack(alignment: .leading, spacing: 10) {
-                                SectionTitle("Цитата дня")
-                                Button { quoteDetail = quote } label: { QuoteCard(highlight: quote, lineLimit: 6) }
-                                    .buttonStyle(.plain)
-                            }
-                        }
+                        if !dailyPicks.isEmpty { dailySection }
                         if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
                         tasksSection
                         if !habits.isEmpty { habitsSection }
@@ -124,11 +120,56 @@ struct TodayView: View {
 
     // MARK: Секции
 
-    /// Избранная цитата, которая меняется раз в день.
-    private var quoteOfTheDay: Highlight? {
-        guard !quotes.isEmpty else { return nil }
+    private enum Pick: Identifiable {
+        case quote(Highlight)
+        case note(Note)
+        var id: UUID {
+            switch self {
+            case .quote(let h): h.uid
+            case .note(let n): n.uid
+            }
+        }
+    }
+
+    /// Случайная подборка из избранного: цитаты из книг и собственные мысли.
+    /// Набор зависит от даты, поэтому в течение дня он один и тот же, а назавтра — новый.
+    /// Кнопка «Другие» перемешивает подборку заново.
+    private var dailyPicks: [Pick] {
+        var pool: [Pick] = quotes.map(Pick.quote) + favoriteNotes.filter { !$0.isEmpty }.map(Pick.note)
+        guard !pool.isEmpty else { return [] }
         let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
-        return quotes[day % quotes.count]
+        var state = UInt64(truncatingIfNeeded: day) &* 6364136223846793005 &+ UInt64(shuffle) &* 1442695040888963407 &+ 1
+        var result: [Pick] = []
+        while !pool.isEmpty, result.count < 3 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            result.append(pool.remove(at: Int((state >> 33) % UInt64(pool.count))))
+        }
+        return result
+    }
+
+    private var dailySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Из избранного") {
+                if quotes.count + favoriteNotes.count > 3 {
+                    Button {
+                        withAnimation { shuffle += 1 }
+                        Haptics.tap()
+                    } label: {
+                        Label("Другие", systemImage: "shuffle").font(.subheadline.weight(.medium))
+                    }
+                }
+            }
+            ForEach(dailyPicks) { pick in
+                switch pick {
+                case .quote(let quote):
+                    Button { quoteDetail = quote } label: { QuoteCard(highlight: quote, lineLimit: 6) }
+                        .buttonStyle(.plain)
+                case .note(let note):
+                    Button { sheet = .note(note) } label: { ThoughtCard(note: note) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     private var header: some View {
@@ -375,5 +416,32 @@ struct HabitTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(habit.name)
         .accessibilityValue(done ? "выполнено" : "не выполнено")
+    }
+}
+
+/// Карточка собственной мысли или идеи в подборке дня.
+struct ThoughtCard: View {
+    let note: Note
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(note.kind.title, systemImage: note.kind.symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Brand.accent)
+            if !note.title.isEmpty {
+                Text(note.title).font(.headline).multilineTextAlignment(.leading)
+            }
+            if !note.body.isEmpty {
+                Text(note.body)
+                    .font(.title3)
+                    .fontDesign(.serif)
+                    .lineSpacing(5)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .foregroundStyle(Color.primary)
+        .card(padding: 18, radius: 22)
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
