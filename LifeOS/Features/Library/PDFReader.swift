@@ -107,7 +107,8 @@ final class PDFReaderController {
     }
 
     func go(to highlight: Highlight) {
-        guard let document = pdfView.document, let page = document.page(at: highlight.pageIndex) else { return }
+        // Выделения, сделанные в режиме «Текст», не привязаны к странице оригинала.
+        guard highlight.pageIndex >= 0, let document = pdfView.document, let page = document.page(at: highlight.pageIndex) else { return }
         if let rect = rects(of: highlight).first(where: { $0.p == highlight.pageIndex }) {
             pdfView.go(to: CGRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), on: page)
         } else {
