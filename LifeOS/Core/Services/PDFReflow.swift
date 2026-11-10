@@ -6,10 +6,14 @@ import PDFKit
 /// Результат лежит рядом с книгой (папка content + manifest.json) и строится один раз.
 enum PDFReflow {
     private static let pagesPerChunk = 8
+    private static let marker = "reflow.v2"
 
     /// Возвращает готовую структуру или строит её. nil — в PDF нет текстового слоя (скан).
     static func ensure(directory: URL, pdf: URL) async -> EPUBManifest? {
-        if let manifest = BookImporter.loadManifest(for: directory), !manifest.spine.isEmpty { return manifest }
+        // Маркер версии: при изменении правил разбора текст пересобирается.
+        let markerURL = directory.appendingPathComponent(marker)
+        if FileManager.default.fileExists(atPath: markerURL.path),
+           let manifest = BookImporter.loadManifest(for: directory), !manifest.spine.isEmpty { return manifest }
         return await Task.detached(priority: .userInitiated) { () -> EPUBManifest? in
             try? build(directory: directory, pdf: pdf)
         }.value
@@ -65,6 +69,11 @@ enum PDFReflow {
                 }
                 for line in pageLines {
                     if line.isEmpty { flush(); continue }
+                    // Короткая строка без знака в конце — заголовок или строка титульного листа: не склеивается с соседями.
+                    if open.isEmpty, typical > 0, line.count < typical * 6 / 10, !endsSentence(line) {
+                        body += "<h3>" + escape(line) + "</h3>\n"
+                        continue
+                    }
                     open.append(line)
                     // Конец абзаца: строка заметно короче обычной и заканчивается знаком конца предложения.
                     if endsSentence(line), typical > 0, line.count < typical * 4 / 5 { flush() }
@@ -95,6 +104,7 @@ enum PDFReflow {
 
         let manifest = EPUBManifest(spine: spine, sizes: sizes, toc: toc)
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
+        try Data().write(to: directory.appendingPathComponent(marker))
         return manifest
     }
 
