@@ -179,8 +179,7 @@ struct TodayView: View {
     }
 
     private var quickActions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+        HStack(alignment: .top, spacing: 0) {
                 quickButton("Задача", "checkmark.circle", .blue) {
                     let task = TaskItem(title: "")
                     task.scheduledAt = today
@@ -212,7 +211,6 @@ struct TodayView: View {
                     sheet = .habit(habit)
                 }
             }
-        }
     }
 
     private func quickButton(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
@@ -225,9 +223,9 @@ struct TodayView: View {
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                     .shadow(color: color.opacity(0.35), radius: 8, y: 4)
                 Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary)
-                    .lineLimit(1).fixedSize()
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(width: 76)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
