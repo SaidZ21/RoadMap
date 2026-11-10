@@ -414,6 +414,16 @@ struct OptionalDatePicker: View {
     }
 }
 
+extension Font {
+    /// Шрифт с засечками для цитат. Строится из UIFont, поэтому общий скруглённый стиль приложения его не заменяет.
+    static func serif(_ style: UIFont.TextStyle, weight: UIFont.Weight = .regular) -> Font {
+        let base = UIFont.preferredFont(forTextStyle: style)
+        let descriptor = base.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        guard let serif = descriptor.withDesign(.serif) else { return Font(base as CTFont) }
+        return Font(UIFont(descriptor: serif, size: base.pointSize) as CTFont)
+    }
+}
+
 extension Date {
     var shortDay: String { formatted(.dateTime.day().month(.abbreviated)) }
     var timeText: String { formatted(date: .omitted, time: .shortened) }
