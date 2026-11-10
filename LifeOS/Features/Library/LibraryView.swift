@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Book.addedAt, order: .reverse) private var books: [Book]
     @Query private var highlights: [Highlight]
+    @Query private var sessions: [ReadingSession]
     @State private var search = ""
     @State private var status: BookStatus?
     @State private var showImporter = false
@@ -44,7 +45,7 @@ struct LibraryView: View {
                     content
                 }
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .navigationTitle("Библиотека")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -75,14 +76,26 @@ struct LibraryView: View {
                 Text(importErrors.joined(separator: "\n"))
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+            #if DEBUG
+            .task {
+                // Для автоматических скриншотов: `-startBook pdf|epub` сразу открывает книгу.
+                guard let format = UserDefaults.standard.string(forKey: "startBook"),
+                      let book = books.first(where: { $0.formatRaw == format }) else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                reading = ReaderRequest(book: book)
+            }
+            #endif
         }
     }
 
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                if search.isEmpty, status == nil, let book = current {
-                    ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                if search.isEmpty, status == nil {
+                    if let book = current {
+                        ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                    }
+                    ReadingGoalCard(sessions: sessions)
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -190,23 +203,29 @@ struct ContinueReadingCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                CoverView(book: book).frame(width: 64)
+                CoverView(book: book).frame(width: 72)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Продолжить чтение").font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    Text(book.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text("Продолжить чтение").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.8)).textCase(.uppercase)
+                    Text(book.title).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
                     if !book.author.isEmpty {
-                        Text(book.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(book.author).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        ProgressBar(progress: book.progress, height: 4)
-                        Text("\(Int((book.progress * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        ProgressBar(progress: book.progress, color: .white, height: 5)
+                        Text("\(Int((book.progress * 100).rounded()))%").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
                     }
+                    .padding(.top, 2)
                 }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "play.fill")
+                    .font(.headline)
+                    .foregroundStyle(Brand.purple)
+                    .frame(width: 44, height: 44)
+                    .background(.white, in: Circle())
             }
-            .card()
+            .heroCard(padding: 18)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Продолжить чтение: \(book.title)")
     }
 }
 
@@ -320,6 +339,7 @@ struct BookDetailView: View {
                 Button("Удалить книгу", role: .destructive) { confirmDelete = true }
             }
         }
+        .screenBackground()
         .navigationTitle("Книга")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $reading) { ReaderView(request: $0) }

@@ -66,38 +66,6 @@ struct ReaderView: View {
     }
 }
 
-/// Панель действий над выделенным текстом.
-struct SelectionBar: View {
-    let onHighlight: (String) -> Void
-    let onQuote: () -> Void
-    let onComment: () -> Void
-    let onCopy: () -> Void
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(Palette.highlightKeys, id: \.self) { key in
-                Button { onHighlight(key) } label: {
-                    Circle().fill(Color(uiColor: Palette.highlightUIColor(key))).frame(width: 28, height: 28)
-                }
-                .accessibilityLabel("Выделить цветом \(key)")
-            }
-            Divider().frame(height: 24)
-            Button(action: onQuote) { Image(systemName: "star").font(.title3) }
-                .accessibilityLabel("Сохранить цитату в избранное")
-            Button(action: onComment) { Image(systemName: "text.bubble").font(.title3) }
-                .accessibilityLabel("Выделить с комментарием")
-            Button(action: onCopy) { Image(systemName: "doc.on.doc").font(.title3) }
-                .accessibilityLabel("Скопировать")
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-}
-
 /// Редактирование выделения: цвет, комментарий, избранное, удаление.
 struct HighlightSheet: View {
     @Bindable var highlight: Highlight

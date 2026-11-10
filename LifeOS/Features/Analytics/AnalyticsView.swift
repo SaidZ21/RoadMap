@@ -105,7 +105,7 @@ struct AnalyticsView: View {
                     .padding(.top, 60)
             }
         }
-        .background(Color.screen.ignoresSafeArea())
+        .background { AppBackground() }
         .navigationTitle("Аналитика")
     }
 

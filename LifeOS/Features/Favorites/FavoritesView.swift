@@ -33,6 +33,7 @@ struct FavoritesView: View {
     @State private var search = ""
     @State private var reading: ReaderRequest?
     @State private var creating: Note?
+    @State private var detail: Highlight?
 
     private var items: [Item] {
         var list: [Item] = []
@@ -65,58 +66,56 @@ struct FavoritesView: View {
     var body: some View {
         Group {
             if quotes.isEmpty && notes.isEmpty {
-                EmptyStateView(symbol: "star", title: "В избранном пусто",
-                               message: "Сохраняйте цитаты во время чтения, записывайте собственные мысли и идеи — всё важное соберётся здесь.",
+                EmptyStateView(symbol: "star.fill", title: "Здесь будут ваши цитаты",
+                               message: "Откройте книгу, удерживайте палец на тексте и нажмите «Сохранить в избранное». Сюда же попадают ваши мысли и идеи.",
                                actionTitle: "Записать мысль") { create(.thought) }
             } else {
-                List {
-                    Section {
+                ScrollView {
+                    LazyVStack(spacing: 14) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(Filter.allCases, id: \.self) { value in
-                                    Button { filter = value } label: { Chip(title: value.rawValue, isSelected: filter == value, color: .yellow) }
+                                    Button { withAnimation { filter = value } } label: {
+                                        Chip(title: value.rawValue, isSelected: filter == value)
+                                    }
                                 }
                             }
-                            .buttonStyle(.borderless)
-                        }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    }
-
-                    ForEach(items) { item in
-                        switch item {
-                        case .quote(let highlight):
-                            Button {
-                                if let book = highlight.book { reading = ReaderRequest(book: book, target: .highlight(highlight)) }
-                            } label: {
-                                QuoteCard(highlight: highlight)
-                            }
                             .buttonStyle(.plain)
-                            .cardRow()
-                            .swipeActions {
-                                Button("Убрать", systemImage: "star.slash") { highlight.isFavorite = false }.tint(.gray)
-                            }
-                        case .note(let note):
-                            NavigationLink {
-                                NoteEditorView(note: note)
-                            } label: {
-                                NoteRow(note: note)
-                            }
-                            .cardRow()
-                            .swipeActions {
-                                Button("Убрать", systemImage: "star.slash") { note.isFavorite = false }.tint(.gray)
+                        }
+
+                        ForEach(items) { item in
+                            switch item {
+                            case .quote(let highlight):
+                                Button { detail = highlight } label: { QuoteCard(highlight: highlight) }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("Открыть в книге", systemImage: "book") { open(highlight) }
+                                        Button("Копировать", systemImage: "doc.on.doc") { UIPasteboard.general.string = highlight.text }
+                                        Button("Убрать из избранного", systemImage: "star.slash") { highlight.isFavorite = false }
+                                    }
+                            case .note(let note):
+                                NavigationLink {
+                                    NoteEditorView(note: note)
+                                } label: {
+                                    NoteRow(note: note).card()
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Убрать из избранного", systemImage: "star.slash") { note.isFavorite = false }
+                                }
                             }
                         }
+                        if items.isEmpty {
+                            Text("Ничего не найдено").foregroundStyle(.secondary).padding(.top, 24)
+                        }
                     }
-                    if items.isEmpty {
-                        Text("Ничего не найдено").foregroundStyle(.secondary).listRowBackground(Color.clear)
-                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 24)
                 }
-                .screenBackground()
                 .searchable(text: $search, prompt: "Поиск в избранном")
             }
         }
-        .background(Color.screen.ignoresSafeArea())
+        .background { AppBackground() }
         .navigationTitle("Избранное")
         .toolbar {
             Menu {
@@ -131,7 +130,21 @@ struct FavoritesView: View {
         .sheet(item: $creating) { note in
             NavigationStack { NoteEditorView(note: note, isModal: true) }
         }
+        .sheet(item: $detail) { highlight in
+            QuoteDetailView(highlight: highlight) { open(highlight, delayed: true) }
+        }
         .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+    }
+
+    private func open(_ highlight: Highlight, delayed: Bool = false) {
+        guard let book = highlight.book else { return }
+        let request = ReaderRequest(book: book, target: .highlight(highlight))
+        if delayed {
+            // Ридер открывается после того, как закроется лист с цитатой.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { reading = request }
+        } else {
+            reading = request
+        }
     }
 
     private func create(_ kind: NoteKind) {
@@ -139,31 +152,5 @@ struct FavoritesView: View {
         note.isFavorite = true
         context.insert(note)
         creating = note
-    }
-}
-
-struct QuoteCard: View {
-    let highlight: Highlight
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: "quote.opening")
-                .font(.title3)
-                .foregroundStyle(Color(uiColor: Palette.highlightUIColor(highlight.colorKey)))
-            Text(highlight.text)
-                .font(.system(.body, design: .serif))
-                .italic()
-                .multilineTextAlignment(.leading)
-                .lineLimit(12)
-            if !highlight.comment.isEmpty {
-                Text(highlight.comment).font(.footnote).foregroundStyle(.secondary)
-            }
-            if !highlight.sourceTitle.isEmpty {
-                Text(highlight.sourceTitle).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
     }
 }

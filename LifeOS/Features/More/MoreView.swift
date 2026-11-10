@@ -27,6 +27,7 @@ struct MoreView: View {
                     row(.settings, "Настройки", "gearshape.fill", .gray, "")
                 }
             }
+            .screenBackground()
             .navigationTitle("Ещё")
             .navigationDestination(for: MoreRoute.self) { route in
                 switch route {
@@ -58,6 +59,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("notificationsEnabled") private var notificationsEnabled = true
+    @AppStorage("readingGoalMinutes") private var readingGoal = 20
     @State private var authorized: Bool?
     @State private var storageText = "…"
     @State private var backupURL: URL?
@@ -72,6 +74,10 @@ struct SettingsView: View {
                     Text("Светлая").tag("light")
                     Text("Тёмная").tag("dark")
                 }
+            }
+
+            Section("Чтение") {
+                Stepper("Цель: \(readingGoal) мин в день", value: $readingGoal, in: 5...240, step: 5)
             }
 
             Section {
@@ -117,6 +123,7 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .screenBackground()
         .navigationTitle("Настройки")
         .navigationBarTitleDisplayMode(.inline)
         .task {

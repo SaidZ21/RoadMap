@@ -22,8 +22,11 @@ struct TodayView: View {
     @Query private var stages: [Stage]
     @Query(sort: \Habit.order) private var allHabits: [Habit]
     @Query private var books: [Book]
+    @Query private var sessions: [ReadingSession]
+    @Query(filter: #Predicate<Highlight> { $0.isFavorite }, sort: \Highlight.createdAt) private var quotes: [Highlight]
     @State private var sheet: Sheet?
     @State private var reading: ReaderRequest?
+    @State private var quoteDetail: Highlight?
     @State private var now = Date()
 
     private var today: Date { now.startOfDay }
@@ -75,9 +78,17 @@ struct TodayView: View {
                         if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
                         tasksSection
                         if !habits.isEmpty { habitsSection }
+                        if let quote = quoteOfTheDay {
+                            VStack(alignment: .leading, spacing: 10) {
+                                SectionTitle("Цитата дня")
+                                Button { quoteDetail = quote } label: { QuoteCard(highlight: quote, lineLimit: 6) }
+                                    .buttonStyle(.plain)
+                            }
+                        }
                         if let book = currentBook {
                             ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                         }
+                        if !books.isEmpty { ReadingGoalCard(sessions: sessions) }
                         if !goals.filter({ $0.status == .active }).isEmpty { goalsSection }
                         if !upcoming.isEmpty { upcomingSection }
                     }
@@ -85,7 +96,7 @@ struct TodayView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 32)
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sheet) { sheet in
                 NavigationStack {
@@ -98,6 +109,14 @@ struct TodayView: View {
                 }
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+            .sheet(item: $quoteDetail) { quote in
+                QuoteDetailView(highlight: quote) {
+                    guard let book = quote.book else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        reading = ReaderRequest(book: book, target: .highlight(quote))
+                    }
+                }
+            }
             .onAppear { now = Date() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in now = Date() }
         }
@@ -105,30 +124,49 @@ struct TodayView: View {
 
     // MARK: Секции
 
+    /// Избранная цитата, которая меняется раз в день.
+    private var quoteOfTheDay: Highlight? {
+        guard !quotes.isEmpty else { return nil }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
+        return quotes[day % quotes.count]
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(greeting).font(.largeTitle.weight(.bold))
-                if totalCount > 0 {
-                    Text(doneCount == totalCount ? "Всё на сегодня выполнено" : "Выполнено \(doneCount) из \(totalCount)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.8))
+                Text(greeting).font(.largeTitle.weight(.bold)).foregroundStyle(.white)
+                Text(summaryText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.9))
             }
-            Spacer()
+            Spacer(minLength: 0)
             if totalCount > 0 {
                 ZStack {
-                    ProgressRing(progress: Double(doneCount) / Double(totalCount), color: .accentColor, lineWidth: 8)
+                    Circle().stroke(.white.opacity(0.25), lineWidth: 9)
+                    Circle()
+                        .trim(from: 0, to: max(0.001, Double(doneCount) / Double(totalCount)))
+                        .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.spring(duration: 0.6), value: doneCount)
                     Text("\(Int((Double(doneCount) / Double(totalCount) * 100).rounded()))%")
-                        .font(.footnote.weight(.bold).monospacedDigit())
+                        .font(.headline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
                 }
-                .frame(width: 64, height: 64)
+                .frame(width: 76, height: 76)
+                .accessibilityLabel("Выполнено \(doneCount) из \(totalCount)")
             }
         }
-        .padding(.top, 12)
+        .heroCard(padding: 22)
+        .padding(.top, 8)
+    }
+
+    private var summaryText: String {
+        if totalCount == 0 { return "Ваш день пока свободен" }
+        if doneCount == totalCount { return "Всё на сегодня выполнено" }
+        return "Выполнено \(doneCount) из \(totalCount)"
     }
 
     private var greeting: String {
@@ -142,7 +180,7 @@ struct TodayView: View {
 
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 quickButton("Задача", "checkmark.circle", .blue) {
                     let task = TaskItem(title: "")
                     task.scheduledAt = today
@@ -179,14 +217,17 @@ struct TodayView: View {
 
     private func quickButton(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).foregroundStyle(color)
-                Text(title).foregroundStyle(Color.primary)
+            VStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .shadow(color: color.opacity(0.35), radius: 8, y: 4)
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.card, in: Capsule())
+            .frame(width: 72)
+            .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
     }

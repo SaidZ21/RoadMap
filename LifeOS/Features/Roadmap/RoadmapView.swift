@@ -48,7 +48,7 @@ struct RoadmapView: View {
                     list
                 }
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .navigationTitle("Roadmap")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -272,6 +272,7 @@ struct AreaDetailView: View {
             LinksSection(owner: EntityRef(kind: .area, id: area.uid))
             AttachmentsSection(owner: EntityRef(kind: .area, id: area.uid))
         }
+        .screenBackground()
         .navigationTitle(area.name.isEmpty ? "Направление" : area.name)
         .toolbar {
             Button("Изменить") { sheet = .area(area) }
@@ -299,6 +300,7 @@ struct InboxView: View {
                 context.insert(TaskItem(title: title, order: DataService.nextOrder(inbox) { $0.order }))
             }
         }
+        .screenBackground()
         .navigationTitle("Входящие")
         .sheet(item: $sheet) { $0.view }
     }

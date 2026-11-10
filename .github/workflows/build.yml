@@ -109,14 +109,24 @@ jobs:
           launch -startTab 1; shot 02-roadmap
           launch -startTab 2; shot 03-calendar
           launch -startTab 3; shot 04-library
-          launch -startTab 4; shot 05-more
-          launch -startTab 4 -startScreen notes; shot 06-notes
-          launch -startTab 4 -startScreen favorites; shot 07-favorites
-          launch -startTab 4 -startScreen habits; shot 08-habits
-          launch -startTab 4 -startScreen analytics; shot 09-analytics
+
+          # Главная функция: выделение текста в книге и сохранение цитаты в избранное
+          launch -startTab 3 -startBook epub; sleep 4; shot 05-reader-epub
+          launch -startTab 3 -startBook epub -demoSelect YES; sleep 5; shot 06-reader-epub-selection
+          launch -startTab 3 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 07-reader-epub-saved
+          launch -startTab 3 -startBook pdf -demoSelect YES; sleep 4; shot 08-reader-pdf-selection
+          launch -startTab 3 -startBook pdf -demoSelect YES -demoFavorite YES; sleep 4; shot 09-reader-pdf-saved
+
+          launch -startTab 4 -startScreen favorites; shot 10-favorites
+          launch -startTab 4 -startScreen notes; shot 11-notes
+          launch -startTab 4 -startScreen habits; shot 12-habits
+          launch -startTab 4 -startScreen analytics; shot 13-analytics
+          launch -startTab 0; shot 14-today-with-quote
           xcrun simctl ui "$UDID" appearance dark
-          launch -startTab 0; shot 10-today-dark
-          launch -startTab 2; shot 11-calendar-dark
+          launch -startTab 0; shot 15-today-dark
+          launch -startTab 3; shot 16-library-dark
+          launch -startTab 4 -startScreen favorites; shot 17-favorites-dark
+          launch -startTab 3 -startBook epub; sleep 4; shot 18-reader-epub-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
 

@@ -92,6 +92,7 @@ struct GoalDetailView: View {
             LinksSection(owner: EntityRef(kind: .goal, id: goal.uid))
             AttachmentsSection(owner: EntityRef(kind: .goal, id: goal.uid))
         }
+        .screenBackground()
         .navigationTitle(goal.title.isEmpty ? "Цель" : goal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

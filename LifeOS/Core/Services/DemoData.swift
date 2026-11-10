@@ -157,7 +157,7 @@ enum DemoData {
             book.pageCount = imported.pageCount
             book.pdfPage = 3
             book.updateProgress(4.0 / Double(max(imported.pageCount, 1)))
-            book.lastOpenedAt = Date()
+            book.lastOpenedAt = Date().addingTimeInterval(-86_400)
             c.insert(book)
             for offset in 0..<10 where offset % 3 != 2 {
                 c.insert(ReadingSession(day: today.adding(days: -offset), seconds: 900 + offset * 240, book: book))
@@ -175,7 +175,118 @@ enum DemoData {
             DataService.link(EntityRef(kind: .book, id: book.uid), EntityRef(kind: .goal, id: philosophy.uid), c)
         }
 
+        // Вторая книга — EPUB: проходит тот же путь, что и настоящий файл (распаковка ZIP, разбор OPF, оглавление).
+        if let url = makeDemoEPUB(), let imported = try? await BookImporter.importBook(from: url) {
+            let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
+            book.coverName = imported.coverName
+            book.pageCount = imported.pageCount
+            book.spineIndex = 0
+            book.spineScroll = 0
+            book.updateProgress(0.12)
+            book.lastOpenedAt = Date()
+            c.insert(book)
+        }
+
         try? c.save()
+    }
+
+    // MARK: Демо-EPUB
+
+    private static let epubChapters: [(String, [String])] = [
+        ("Глава 1. Внимание", [
+            "Внимание — самый ограниченный ресурс, который у нас есть. Время можно распланировать, деньги можно заработать, а внимание каждый день выдаётся заново и в одном и том же количестве.",
+            "То, чему мы уделяем внимание, постепенно становится нашей жизнью. Не то, что мы считаем важным, а то, на что действительно смотрим час за часом.",
+            "Поэтому первый шаг к переменам — не новая цель, а честный ответ на вопрос: куда уходит мой день? Достаточно недели наблюдений, чтобы увидеть картину, которая часто удивляет.",
+            "Внимание нельзя растянуть, но его можно защитить. Закрытая дверь, выключенные уведомления и одна задача на столе делают больше, чем любая техника продуктивности.",
+            "Хорошая новость в том, что внимание тренируется. Каждый раз, когда вы замечаете, что отвлеклись, и возвращаетесь, вы делаете одно повторение."
+        ]),
+        ("Глава 2. Чтение", [
+            "Чтение — это разговор с человеком, который думал над одной темой годами и уместил свои выводы в несколько часов вашего времени.",
+            "Но прочитанное забывается быстро. Через месяц от книги остаётся общее впечатление и две-три мысли, если не оставить следов.",
+            "Самый простой след — выделить фразу, которая зацепила, и записать рядом одну строчку своими словами. Не пересказ, а реакцию: согласен, сомневаюсь, хочу попробовать.",
+            "Собранные цитаты со временем превращаются в личную библиотеку идей. К ней возвращаешься чаще, чем к самим книгам.",
+            "Читать медленно не стыдно. Двадцать минут каждый вечер — это больше двадцати книг в год."
+        ]),
+        ("Глава 3. Практика", [
+            "Знание, которое не меняет поступков, остаётся развлечением. После каждой книги полезно задать себе один вопрос: что я теперь буду делать иначе?",
+            "Ответ должен быть маленьким и конкретным. Не «стану внимательнее», а «буду убирать телефон из комнаты на время чтения».",
+            "Раз в неделю стоит перечитать свои выделения. Половина покажется очевидной, и это хороший знак: значит, мысль уже стала вашей.",
+            "Остальное можно превратить в задачи и привычки. Так чтение перестаёт быть отдельным занятием и становится частью того, как вы живёте."
+        ])
+    ]
+
+    private static func makeDemoEPUB() -> URL? {
+        func xhtml(_ title: String, _ body: String) -> Data {
+            Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="ru">
+            <head><meta charset="utf-8"/><title>\(title)</title></head>
+            <body>\(body)</body>
+            </html>
+            """.utf8)
+        }
+        var zip = DemoZip()
+        zip.add("mimetype", Data("application/epub+zip".utf8), compress: false)
+        zip.add("META-INF/container.xml", Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.utf8))
+
+        var manifest = ""
+        var spine = ""
+        var nav = ""
+        for (index, chapter) in epubChapters.enumerated() {
+            let name = "ch\(index + 1).xhtml"
+            manifest += "<item id=\"c\(index + 1)\" href=\"\(name)\" media-type=\"application/xhtml+xml\"/>"
+            spine += "<itemref idref=\"c\(index + 1)\"/>"
+            nav += "<li><a href=\"\(name)\">\(chapter.0)</a></li>"
+            let body = "<h1>\(chapter.0)</h1>" + chapter.1.map { "<p>\($0)</p>" }.joined()
+            zip.add("OEBPS/" + name, xhtml(chapter.0, body))
+        }
+        zip.add("OEBPS/nav.xhtml", xhtml("Оглавление", "<nav epub:type=\"toc\"><h1>Оглавление</h1><ol>\(nav)</ol></nav>"))
+        zip.add("OEBPS/content.opf", Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="id">lifeos-demo-epub</dc:identifier>
+            <dc:title>Искусство внимания</dc:title>
+            <dc:creator>Демо-книга Life OS</dc:creator>
+            <dc:language>ru</dc:language>
+            </metadata>
+            <manifest>
+            <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>
+            \(manifest)
+            </manifest>
+            <spine>\(spine)</spine>
+            </package>
+            """.utf8))
+
+        let size = CGSize(width: 600, height: 900)
+        let cover = UIGraphicsImageRenderer(size: size).image { context in
+            let colors = [UIColor(red: 0.42, green: 0.36, blue: 0.98, alpha: 1).cgColor,
+                          UIColor(red: 0.99, green: 0.47, blue: 0.60, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+            NSAttributedString(string: "Искусство\nвнимания", attributes: [
+                .font: UIFont.systemFont(ofSize: 76, weight: .heavy), .foregroundColor: UIColor.white
+            ]).draw(in: CGRect(x: 50, y: 300, width: 500, height: 260))
+            NSAttributedString(string: "Демо-книга Life OS", attributes: [
+                .font: UIFont.systemFont(ofSize: 28, weight: .medium), .foregroundColor: UIColor.white.withAlphaComponent(0.85)
+            ]).draw(at: CGPoint(x: 50, y: 780))
+        }
+        if let png = cover.pngData() { zip.add("OEBPS/cover.png", png, compress: false) }
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("demo-book.epub")
+        do {
+            try zip.finish().write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
     }
 
     /// Небольшая книга, созданная на устройстве: текст написан для демо и не является чужим произведением.
@@ -214,6 +325,64 @@ enum DemoData {
         } catch {
             return nil
         }
+    }
+}
+
+/// Минимальная запись ZIP (deflate) — нужна только чтобы собрать демо-EPUB и проверить на нём чтение архивов.
+private struct DemoZip {
+    private var body = Data()
+    private var central = Data()
+    private var count: UInt16 = 0
+
+    mutating func add(_ name: String, _ data: Data, compress: Bool = true) {
+        let deflated = compress ? (try? (data as NSData).compressed(using: .zlib)) as Data? : nil
+        let payload = deflated ?? data
+        let method: UInt16 = deflated == nil ? 0 : 8
+        let crc = Self.crc32(data)
+        let nameData = Data(name.utf8)
+        let offset = UInt32(body.count)
+
+        var header = Data()
+        header.le(UInt16(20)); header.le(UInt16(0x0800)); header.le(method)
+        header.le(UInt16(0)); header.le(UInt16(0x21))
+        header.le(crc); header.le(UInt32(payload.count)); header.le(UInt32(data.count))
+        header.le(UInt16(nameData.count)); header.le(UInt16(0))
+
+        body.le(UInt32(0x0403_4b50))
+        body.append(header)
+        body.append(nameData)
+        body.append(payload)
+
+        central.le(UInt32(0x0201_4b50)); central.le(UInt16(20))
+        central.append(header)
+        central.le(UInt16(0)); central.le(UInt16(0)); central.le(UInt16(0)); central.le(UInt32(0))
+        central.le(offset)
+        central.append(nameData)
+        count += 1
+    }
+
+    func finish() -> Data {
+        var out = body
+        out.append(central)
+        out.le(UInt32(0x0605_4b50)); out.le(UInt16(0)); out.le(UInt16(0)); out.le(count); out.le(count)
+        out.le(UInt32(central.count)); out.le(UInt32(body.count)); out.le(UInt16(0))
+        return out
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = (crc >> 1) ^ (0xEDB8_8320 & (0 &- (crc & 1))) }
+        }
+        return ~crc
+    }
+}
+
+private extension Data {
+    mutating func le<T: FixedWidthInteger>(_ value: T) {
+        var little = value.littleEndian
+        Swift.withUnsafeBytes(of: &little) { append(contentsOf: $0) }
     }
 }
 #endif
