@@ -120,6 +120,16 @@ jobs:
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
 
+      - name: Publish latest build as a release (direct download links)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
+          sleep 3
+          gh release create latest-build dist/LifeOS-simulator.zip dist/LifeOS.ipa \
+            --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
+            --notes "LifeOS-simulator.zip — для appetize.io (запуск в браузере). LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md"
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
