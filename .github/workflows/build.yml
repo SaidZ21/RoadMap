@@ -1,0 +1,28 @@
+name: iOS build
+
+on:
+  push:
+    paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for simulator (no signing)
+        run: |
+          xcodebuild -version
+          status=0
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphonesimulator -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build -quiet > build.log 2>&1 || status=$?
+          echo "=== ERRORS (unique) ==="
+          grep -E "error:" build.log | sed "s|$PWD/||" | sort -u | head -200 || true
+          if [ "$status" -ne 0 ] && ! grep -q "error:" build.log; then tail -60 build.log; fi
+          echo "=== xcodebuild exit status: $status ==="
+          exit $status
