@@ -88,13 +88,14 @@ jobs:
             sips -Z 1100 "docs/screenshots/$1.png" > /dev/null
           }
           launch() {
-            xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" "$@" > /dev/null
+            xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" \
+              -AppleLanguages "(ru)" -AppleLocale ru_RU "$@" > /dev/null
             sleep 5
             running || crash_report
           }
 
           # 1. Первый запуск: приложение должно быть пустым и не падать
-          xcrun simctl launch "$UDID" "$BUNDLE_ID" > /dev/null
+          xcrun simctl launch "$UDID" "$BUNDLE_ID" -AppleLanguages "(ru)" -AppleLocale ru_RU > /dev/null
           sleep 12
           running || crash_report
           shot 00-first-launch

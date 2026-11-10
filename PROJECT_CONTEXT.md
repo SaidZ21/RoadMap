@@ -6,18 +6,21 @@ Personal Life OS — нативное iOS-приложение: SwiftUI + SwiftD
 
 ## Состояние проверки
 
-- Сборка: проходит в GitHub Actions (`.github/workflows/build.yml`, раннер macos-26, Xcode 26.6), все Swift-файлы
-  компилируются без ошибок. Каждый push в `LifeOS/**` запускает сборку — это единственный компилятор без Mac.
-- Запуск: приложение стартует в симуляторе iPhone и не падает в первые 15 секунд (smoke test в том же workflow,
-  скриншот — артефакт `screenshot` в запуске).
-- Не проверено: работа экранов вручную, импорт и чтение реальных EPUB/PDF, уведомления, поведение на устройстве.
-- Локально (Linux): только синтаксис, `python3 tools/check.py`.
+- Сборка: GitHub Actions (`.github/workflows/build.yml`, macos-26, Xcode 26.6) — Debug для симулятора и
+  неподписанный Release IPA собираются без ошибок. Это единственный компилятор: у пользователя нет Mac.
+- Запуск: приложение стартует в симуляторе, пустое при первом запуске; с демо-данными открываются все вкладки
+  и экраны «Ещё» без падений. Скриншоты CI коммитит в `docs/screenshots` (коммит `[skip ci]`) —
+  **перед своим push делать `git pull --rebase`**.
+- Артефакты каждого запуска: `LifeOS-ipa` (для Sideloadly/AltStore), `LifeOS-simulator-app` (для Appetize), `screenshots`.
+- Не проверено: ручное взаимодействие (ввод, импорт реальных EPUB/PDF, выделения, уведомления), работа на устройстве.
+- Аргументы запуска для отладки: `-seedDemo YES` (только Debug), `-startTab 0…4`,
+  `-startScreen notes|favorites|habits|analytics|settings`.
 
-## Установка на iPhone без Mac
+## Установка на iPhone
 
-Подпись и загрузка в TestFlight возможны из GitHub Actions при наличии платной Apple Developer Program
-(ключ App Store Connect API в секретах репозитория). Workflow для этого ещё не написан — ждёт ответа пользователя
-о наличии платного аккаунта. Без него: неподписанный IPA + Sideloadly на Windows-ПК (переподпись раз в 7 дней).
+У пользователя нет Mac и платного аккаунта Apple Developer. Путь: Sideloadly или AltStore на домашнем ноутбуке
+с бесплатным Apple ID (переподпись раз в 7 дней). Инструкция — `docs/INSTALL.md`.
+Bundle ID: `app.lifeos.personal.r4m2`.
 
 ## Сделано (код написан)
 
