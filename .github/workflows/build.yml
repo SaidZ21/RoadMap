@@ -122,6 +122,7 @@ jobs:
           launch -startTab 4 -startScreen habits; shot 12-habits
           launch -startTab 4 -startScreen analytics; shot 13-analytics
           launch -startTab 0; shot 14-today-with-quote
+          launch -startTab 3; shot 14b-library-with-quotes
           xcrun simctl ui "$UDID" appearance dark
           launch -startTab 0; shot 15-today-dark
           launch -startTab 3; shot 16-library-dark

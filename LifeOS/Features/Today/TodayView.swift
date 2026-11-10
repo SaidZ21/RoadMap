@@ -75,9 +75,6 @@ struct TodayView: View {
                     if isEmptySystem {
                         welcome
                     } else {
-                        if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
-                        tasksSection
-                        if !habits.isEmpty { habitsSection }
                         if let quote = quoteOfTheDay {
                             VStack(alignment: .leading, spacing: 10) {
                                 SectionTitle("Цитата дня")
@@ -85,6 +82,9 @@ struct TodayView: View {
                                     .buttonStyle(.plain)
                             }
                         }
+                        if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
+                        tasksSection
+                        if !habits.isEmpty { habitsSection }
                         if let book = currentBook {
                             ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                         }
@@ -180,7 +180,7 @@ struct TodayView: View {
 
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 quickButton("Задача", "checkmark.circle", .blue) {
                     let task = TaskItem(title: "")
                     task.scheduledAt = today
@@ -225,8 +225,9 @@ struct TodayView: View {
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                     .shadow(color: color.opacity(0.35), radius: 8, y: 4)
                 Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary)
+                    .lineLimit(1).fixedSize()
             }
-            .frame(width: 72)
+            .frame(width: 76)
             .padding(.vertical, 4)
         }
         .buttonStyle(.plain)

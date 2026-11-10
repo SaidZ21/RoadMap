@@ -398,6 +398,7 @@ struct PDFReaderView: View {
             bookmark.pageIndex = controller.pageIndex
             context.insert(bookmark)
         }
+        try? context.save()
         Haptics.tap()
     }
 
@@ -411,6 +412,7 @@ struct PDFReaderView: View {
         context.insert(highlight)
         controller.addAnnotations(for: highlight)
         controller.clearSelection()
+        try? context.save()
         hintSeen = true
         if favorite {
             Haptics.success()
