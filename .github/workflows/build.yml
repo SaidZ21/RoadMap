@@ -16,6 +16,13 @@ env:
   BUNDLE_ID: app.lifeos.personal.r4m2
 
 jobs:
+  # Быстрая проверка, что Actions вообще запускает задания (Linux-минуты расходуются в 10 раз медленнее).
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Actions is running jobs"
+
   build:
     runs-on: macos-26
     timeout-minutes: 30
