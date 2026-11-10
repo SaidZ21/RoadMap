@@ -13,8 +13,8 @@
 [Appetize](https://appetize.io) запускает iOS-приложение в облачном симуляторе прямо в браузере, в том числе на iPhone.
 Есть бесплатный тариф с ограничением минут в месяц (условия смотрите на сайте).
 
-1. GitHub → вкладка **Actions** → последний зелёный запуск **iOS build** → внизу **Artifacts** → скачать
-   **LifeOS-simulator-app**. Это zip с файлом `LifeOS-simulator.zip` внутри — распакуйте внешний архив.
+1. Откройте страницу [последней сборки](https://github.com/SaidZ21/RoadMap/releases/tag/latest-build)
+   (нужно быть залогиненным в GitHub в браузере) и скачайте **LifeOS-simulator.zip**. Не распаковывайте его.
 2. На appetize.io зарегистрируйтесь и загрузите `LifeOS-simulator.zip` (Upload).
 3. Откройте выданную ссылку и пользуйтесь приложением в браузере.
 4. Чтобы увидеть приложение с данными: **Ещё → Настройки → «Заполнить демо-данными»** (кнопка есть только в этой сборке).
@@ -32,8 +32,8 @@
 
 1. На компьютере установите **iTunes** и **iCloud** с сайта Apple (не из Microsoft Store), затем
    [Sideloadly](https://sideloadly.io).
-2. GitHub → **Actions** → последний зелёный запуск **iOS build** → **Artifacts** → скачать **LifeOS-ipa**,
-   распаковать — внутри `LifeOS.ipa`.
+2. Со страницы [последней сборки](https://github.com/SaidZ21/RoadMap/releases/tag/latest-build)
+   скачайте **LifeOS.ipa**.
 3. Подключите iPhone кабелем, на телефоне нажмите «Доверять этому компьютеру».
 4. В Sideloadly: перетащите `LifeOS.ipa`, введите свой Apple ID, нажмите **Start**. Лучше завести
    отдельный Apple ID только для этого.
