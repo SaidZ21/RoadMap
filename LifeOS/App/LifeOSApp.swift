@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import SwiftData
 import UserNotifications
 
@@ -16,6 +17,17 @@ struct LifeOSApp: App {
             loadError = error.localizedDescription
         }
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        Self.configureAppearance()
+    }
+
+    /// Скруглённый шрифт в заголовках навигации — в тон остальному интерфейсу.
+    private static func configureAppearance() {
+        func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+            let base = UIFont.systemFont(ofSize: size, weight: weight)
+            return base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+        }
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: rounded(34, .bold)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: rounded(17, .semibold)]
     }
 
     var body: some Scene {
@@ -54,6 +66,7 @@ struct RootView: View {
                 .tabItem { Label("Ещё", systemImage: "ellipsis.circle") }
                 .tag(4)
         }
+        .fontDesign(.rounded)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { try? context.save() }

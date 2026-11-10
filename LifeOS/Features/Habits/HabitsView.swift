@@ -52,7 +52,7 @@ struct HabitsView: View {
                 .screenBackground()
             }
         }
-        .background(Color.screen.ignoresSafeArea())
+        .background { AppBackground() }
         .navigationTitle("Привычки")
         .toolbar {
             Button(action: add) { Image(systemName: "plus.circle.fill").font(.title3) }
@@ -250,6 +250,7 @@ struct HabitDetailView: View {
 
             LinksSection(owner: EntityRef(kind: .habit, id: habit.uid))
         }
+        .screenBackground()
         .navigationTitle(habit.name.isEmpty ? "Привычка" : habit.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

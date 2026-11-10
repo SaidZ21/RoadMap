@@ -17,23 +17,43 @@ private let epubScript = #"""
   var style = document.createElement('style');
   head.appendChild(style);
 
-  window.lifeosSetTheme = function (dark, scale) {
-    var fg = dark ? '#E8E8ED' : '#1C1C1E';
-    var bg = dark ? '#000000' : '#FFFFFF';
-    var link = dark ? '#6EA8FF' : '#0A60FF';
+  window.lifeosSetTheme = function (theme, scale) {
+    var dark = theme === 'dark';
+    var fg = dark ? '#E8E8ED' : (theme === 'sepia' ? '#3B2F20' : '#1C1C1E');
+    var bg = dark ? '#000000' : (theme === 'sepia' ? '#F6EEDB' : '#FFFFFF');
+    var link = dark ? '#9C8FFF' : '#5B4BF0';
     var css = 'html{-webkit-text-size-adjust:' + scale + '% !important;background:' + bg + ' !important;}' +
       'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 !important;' +
-      'padding:16px 20px 140px 20px !important;line-height:1.6 !important;word-wrap:break-word;' +
+      'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
       'overflow-wrap:break-word;max-width:100% !important;width:auto !important;height:auto !important;' +
       '-webkit-column-count:auto !important;-webkit-user-select:text;}' +
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
       'a{color:' + link + ' !important;}' +
+      '::selection{background:rgba(123,104,255,0.35);}' +
       '.lifeos-hl{border-radius:3px;cursor:pointer;}';
-    if (dark) {
+    if (theme !== 'light') {
       css += 'body *:not(.lifeos-hl):not(a){color:' + fg + ' !important;background-color:transparent !important;}';
     }
     style.textContent = css;
+  };
+
+  // Только для автоматических скриншотов: выделяет начало первого длинного абзаца.
+  window.lifeosDemoSelect = function () {
+    var ps = document.getElementsByTagName('p');
+    for (var i = 0; i < ps.length; i++) {
+      var node = ps[i].firstChild;
+      if (node && node.nodeType === 3 && node.data.length > 70) {
+        var r = document.createRange();
+        r.setStart(node, 0);
+        r.setEnd(node, Math.min(node.data.length, 96));
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        post({ type: 'selection', info: selectionInfo() });
+        return;
+      }
+    }
   };
 
   function maxScroll() { return document.documentElement.scrollHeight - window.innerHeight; }
@@ -123,6 +143,41 @@ private let epubScript = #"""
 })();
 """#
 
+/// WKWebView с дополнительными пунктами в системном меню выделенного текста.
+final class ReaderWebView: WKWebView {
+    var onMenuAction: ((String) -> Void)?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.insertChild(ReaderMenu.make { [weak self] in self?.onMenuAction?($0) }, atStartOfMenu: .standardEdit)
+    }
+}
+
+enum ReaderTheme: String, CaseIterable {
+    case auto, light, sepia, dark
+
+    var title: String {
+        switch self {
+        case .auto: "Как в системе"
+        case .light: "Светлая"
+        case .sepia: "Сепия"
+        case .dark: "Тёмная"
+        }
+    }
+
+    func resolved(_ scheme: ColorScheme) -> ReaderTheme {
+        self == .auto ? (scheme == .dark ? .dark : .light) : self
+    }
+
+    var background: UIColor {
+        switch self {
+        case .dark: .black
+        case .sepia: UIColor(red: 0.965, green: 0.933, blue: 0.859, alpha: 1)
+        default: .white
+        }
+    }
+}
+
 struct EPUBSelection: Equatable {
     var start: Int
     var end: Int
@@ -170,12 +225,12 @@ private final class EPUBBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
 @MainActor
 @Observable
 final class EPUBReaderController {
-    let webView: WKWebView
+    let webView: ReaderWebView
     private let bridge = EPUBBridge()
     @ObservationIgnored private var manifest = EPUBManifest(spine: [], sizes: [], toc: [])
     @ObservationIgnored private var root = URL(fileURLWithPath: "/")
     @ObservationIgnored private var pending = EPUBPending.fraction(0)
-    @ObservationIgnored private var dark = false
+    @ObservationIgnored private var theme = ReaderTheme.light
     @ObservationIgnored private var fontScale = 100
     @ObservationIgnored var highlightsProvider: ((Int) -> [Highlight])?
     @ObservationIgnored var onTapHighlight: ((UUID) -> Void)?
@@ -190,7 +245,7 @@ final class EPUBReaderController {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(source: epubScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = ReaderWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
@@ -200,13 +255,24 @@ final class EPUBReaderController {
         bridge.owner = self
     }
 
-    func configure(root: URL, manifest: EPUBManifest, dark: Bool, fontScale: Int) {
+    func configure(root: URL, manifest: EPUBManifest, theme: ReaderTheme, fontScale: Int) {
         self.root = root.resolvingSymlinksInPath()
         self.manifest = manifest
-        self.dark = dark
+        self.theme = theme
         self.fontScale = fontScale
+        applyBackground()
         isConfigured = true
     }
+
+    private func applyBackground() {
+        webView.backgroundColor = theme.background
+        webView.scrollView.backgroundColor = theme.background
+        webView.underPageBackgroundColor = theme.background
+    }
+
+    #if DEBUG
+    func demoSelect() { run("lifeosDemoSelect()") }
+    #endif
 
     func teardown() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "lifeos")
@@ -248,11 +314,12 @@ final class EPUBReaderController {
         }
     }
 
-    func setTheme(dark: Bool, fontScale: Int) {
-        self.dark = dark
+    func setTheme(_ theme: ReaderTheme, fontScale: Int) {
+        self.theme = theme
         self.fontScale = fontScale
+        applyBackground()
         // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
-        run("lifeosSetTheme(\(dark), \(fontScale)); lifeosScrollTo(\(fraction));")
+        run("lifeosSetTheme('\(theme.rawValue)', \(fontScale)); lifeosScrollTo(\(fraction));")
     }
 
     func apply(_ highlight: Highlight) {
@@ -271,7 +338,7 @@ final class EPUBReaderController {
     // MARK: События из WebView
 
     fileprivate func didFinishLoading() {
-        var script = "lifeosSetTheme(\(dark), \(fontScale));"
+        var script = "lifeosSetTheme('\(theme.rawValue)', \(fontScale));"
         let highlights = (highlightsProvider?(spineIndex) ?? []).map(Self.payload)
         script += "lifeosApplyAll(\(Self.json(highlights)));"
         switch pending {
@@ -353,9 +420,16 @@ struct EPUBReaderView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("epubFontScale") private var fontScale = 100
+    @AppStorage("epubTheme") private var themeSetting = ReaderTheme.auto.rawValue
+    @AppStorage("readerHintSeen") private var hintSeen = false
+    @State private var toast: String?
     @State private var controller = EPUBReaderController()
     @State private var showPanel = false
     @State private var editing: Highlight?
+
+    private var theme: ReaderTheme {
+        (ReaderTheme(rawValue: themeSetting) ?? .auto).resolved(colorScheme)
+    }
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.spineIndex == controller.spineIndex && abs($0.scroll - controller.fraction) < 0.02 }
@@ -363,7 +437,7 @@ struct EPUBReaderView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            Color(uiColor: theme.background).ignoresSafeArea()
             EPUBWebView(webView: controller.webView)
             if controller.isLoading { ProgressView() }
         }
@@ -374,6 +448,9 @@ struct EPUBReaderView: View {
                     Button("Крупнее", systemImage: "textformat.size.larger") { fontScale = min(fontScale + 10, 220) }
                     Button("Мельче", systemImage: "textformat.size.smaller") { fontScale = max(fontScale - 10, 70) }
                     Button("Стандартный размер") { fontScale = 100 }
+                    Picker("Тема", selection: $themeSetting) {
+                        ForEach(ReaderTheme.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                    }
                 } label: {
                     Image(systemName: "textformat.size")
                 }
@@ -396,9 +473,13 @@ struct EPUBReaderView: View {
                                  controller.clearSelection()
                              })
             } else {
-                chapterBar
+                VStack(spacing: 0) {
+                    if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
+                    chapterBar
+                }
             }
         }
+        .toast($toast)
         .animation(.spring(duration: 0.3), value: controller.selection != nil)
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
@@ -420,8 +501,8 @@ struct EPUBReaderView: View {
         }
         .onAppear(perform: start)
         .onDisappear { controller.teardown() }
-        .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
-        .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
+        .onChange(of: theme) { _, value in controller.setTheme(value, fontScale: fontScale) }
+        .onChange(of: fontScale) { _, scale in controller.setTheme(theme, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
         .onChange(of: controller.spineIndex) { _, _ in savePosition() }
     }
@@ -454,13 +535,32 @@ struct EPUBReaderView: View {
 
     private func start() {
         guard !controller.isConfigured else { return }
-        controller.configure(root: book.contentURL, manifest: manifest, dark: colorScheme == .dark, fontScale: fontScale)
+        controller.configure(root: book.contentURL, manifest: manifest, theme: theme, fontScale: fontScale)
         controller.highlightsProvider = { index in
             book.highlightList.filter { $0.pageIndex < 0 && $0.spineIndex == index }
         }
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }
+        controller.webView.onMenuAction = { action in
+            switch action {
+            case "favorite": makeHighlight(color: "yellow", favorite: true)
+            case "comment": makeHighlight(color: "yellow", edit: true)
+            default: makeHighlight(color: "yellow")
+            }
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoSelect") {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                controller.demoSelect()
+                if UserDefaults.standard.bool(forKey: "demoFavorite") {
+                    try? await Task.sleep(for: .seconds(1))
+                    makeHighlight(color: "yellow", favorite: true)
+                }
+            }
+        }
+        #endif
         switch target {
         case .highlight(let highlight):
             controller.open(highlight.spineIndex, then: .highlight(highlight.uid))
@@ -504,7 +604,13 @@ struct EPUBReaderView: View {
         context.insert(highlight)
         controller.apply(highlight)
         controller.clearSelection()
-        if favorite { Haptics.success() } else { Haptics.tap() }
+        hintSeen = true
+        if favorite {
+            Haptics.success()
+            toast = "Цитата сохранена в избранное"
+        } else {
+            Haptics.tap()
+        }
         if edit { editing = highlight }
     }
 }

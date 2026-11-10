@@ -58,31 +58,142 @@ enum Haptics {
     static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
 
+enum Brand {
+    static let violet = Color(red: 0.42, green: 0.36, blue: 0.98)
+    static let purple = Color(red: 0.64, green: 0.38, blue: 0.96)
+    static let coral = Color(red: 0.99, green: 0.47, blue: 0.60)
+    static let gradient = LinearGradient(colors: [violet, purple, coral], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let softGradient = LinearGradient(colors: [violet.opacity(0.18), coral.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+}
+
 extension Color {
-    static let screen = Color(.systemGroupedBackground)
-    static let card = Color(.secondarySystemGroupedBackground)
+    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+    /// Основа фона под градиентом.
+    static let screen = dynamic(light: UIColor(red: 0.955, green: 0.955, blue: 0.98, alpha: 1),
+                                dark: UIColor(red: 0.035, green: 0.035, blue: 0.06, alpha: 1))
+    /// Полупрозрачная поверхность карточки поверх градиентного фона.
+    static let card = dynamic(light: UIColor(white: 1, alpha: 0.82), dark: UIColor(white: 1, alpha: 0.075))
+    static let cardStroke = dynamic(light: UIColor(white: 1, alpha: 0.9), dark: UIColor(white: 1, alpha: 0.10))
+}
+
+/// Фон приложения: мягкий цветной градиент, уходящий в спокойную основу.
+struct AppBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let base = Color.screen
+        let colors: [Color] = scheme == .dark
+            ? [Color(red: 0.20, green: 0.14, blue: 0.48), Color(red: 0.08, green: 0.15, blue: 0.40), Color(red: 0.36, green: 0.10, blue: 0.32),
+               Color(red: 0.07, green: 0.06, blue: 0.16), Color(red: 0.06, green: 0.07, blue: 0.15), Color(red: 0.11, green: 0.05, blue: 0.14),
+               base, base, base]
+            : [Color(red: 0.84, green: 0.82, blue: 1.0), Color(red: 0.82, green: 0.91, blue: 1.0), Color(red: 1.0, green: 0.85, blue: 0.92),
+               Color(red: 0.94, green: 0.93, blue: 1.0), Color(red: 0.95, green: 0.96, blue: 1.0), Color(red: 1.0, green: 0.94, blue: 0.96),
+               base, base, base]
+        MeshGradient(width: 3, height: 3,
+                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.42], [0.55, 0.36], [1, 0.46], [0, 1], [0.5, 1], [1, 1]],
+                     colors: colors)
+            .background(base)
+            .ignoresSafeArea()
+    }
+}
+
+private struct CardModifier: ViewModifier {
+    let padding: CGFloat
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.card)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.07), radius: 16, y: 8)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1)
+            }
+    }
 }
 
 extension View {
-    func card(padding: CGFloat = 16) -> some View {
-        self.padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    func card(padding: CGFloat = 16, radius: CGFloat = 24) -> some View {
+        modifier(CardModifier(padding: padding, radius: radius))
     }
 
     /// Оформление строки List в виде отдельной карточки.
     func cardRow() -> some View {
         self.listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(Color.card)
-                    .padding(.vertical, 3)
+                    .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1) }
+                    .padding(.vertical, 4)
             )
     }
 
+    /// Градиентный фон приложения под списком или прокруткой.
     func screenBackground() -> some View {
-        self.scrollContentBackground(.hidden).background(Color.screen.ignoresSafeArea())
+        self.scrollContentBackground(.hidden).background { AppBackground() }
     }
+
+    /// Градиентная «героическая» карточка с белым текстом.
+    func heroCard(padding: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.gradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .shadow(color: Brand.purple.opacity(0.35), radius: 18, y: 10)
+    }
+}
+
+/// Основная кнопка с фирменным градиентом.
+struct GradientButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .background(Brand.gradient, in: Capsule())
+            .shadow(color: Brand.purple.opacity(0.35), radius: 10, y: 5)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+/// Короткое всплывающее подтверждение.
+private struct ToastModifier: ViewModifier {
+    @Binding var text: String?
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if let text {
+                Label(text, systemImage: "star.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Brand.gradient, in: Capsule())
+                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .task(id: text) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation { self.text = nil }
+                    }
+            }
+        }
+        .animation(.spring(duration: 0.35), value: text)
+    }
+}
+
+extension View {
+    func toast(_ text: Binding<String?>) -> some View { modifier(ToastModifier(text: text)) }
 }
 
 struct ProgressRing: View {
@@ -136,7 +247,7 @@ struct SectionTitle<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.title3.weight(.semibold))
+            Text(title).font(.title2.weight(.bold))
             Spacer()
             trailing
         }
@@ -158,18 +269,22 @@ struct EmptyStateView: View {
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             Image(systemName: symbol)
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.tint)
-                .symbolRenderingMode(.hierarchical)
-            Text(title).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 104, height: 104)
+                .background(Brand.gradient, in: Circle())
+                .shadow(color: Brand.purple.opacity(0.4), radius: 22, y: 12)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
             Text(message).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .padding(.top, 4)
+                    .buttonStyle(GradientButtonStyle())
+                    .padding(.top, 8)
+                    .padding(.horizontal, 24)
             }
         }
         .padding(32)

@@ -21,12 +21,29 @@ private final class PDFTapHandler: NSObject, UIGestureRecognizerDelegate {
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
+/// PDFView с дополнительными пунктами в системном меню выделенного текста.
+final class ReaderPDFView: PDFView {
+    var onMenuAction: ((String) -> Void)?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.insertChild(ReaderMenu.make { [weak self] in self?.onMenuAction?($0) }, atStartOfMenu: .standardEdit)
+    }
+}
+
+struct PDFSearchHit: Identifiable {
+    let id: Int
+    let page: Int
+    let snippet: String
+    let selection: PDFSelection
+}
+
 /// Управляет PDFView: загрузка документа, позиция, выделение и аннотации-подсветки.
 /// Подсветки хранятся в SwiftData и накладываются на страницы при открытии — исходный файл не меняется.
 @MainActor
 @Observable
 final class PDFReaderController {
-    let pdfView = PDFView()
+    let pdfView = ReaderPDFView()
     private let tapHandler = PDFTapHandler()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored var onTapHighlight: ((UUID) -> Void)?
@@ -107,7 +124,38 @@ final class PDFReaderController {
         pageIndex = document.index(for: page)
     }
 
-    private func selectionChanged() {
+    /// Поиск по тексту книги вне главного потока; не более 200 совпадений.
+    func search(_ text: String) async -> [PDFSearchHit] {
+        guard let document = pdfView.document, text.count >= 2 else { return [] }
+        return await Task.detached(priority: .userInitiated) { () -> [PDFSearchHit] in
+            let found = document.findString(text, withOptions: [.caseInsensitive, .diacriticInsensitive])
+            return found.prefix(200).enumerated().map { index, selection -> PDFSearchHit in
+                let page = selection.pages.first.map { document.index(for: $0) } ?? 0
+                let context = (selection.copy() as? PDFSelection) ?? selection
+                context.extend(atStart: 30)
+                context.extend(atEnd: 60)
+                let snippet = (context.string ?? "").replacingOccurrences(of: "\n", with: " ")
+                return PDFSearchHit(id: index, page: page, snippet: snippet, selection: selection)
+            }
+        }.value
+    }
+
+    func show(_ hit: PDFSearchHit) {
+        pdfView.go(to: hit.selection)
+        pdfView.setCurrentSelection(hit.selection, animate: true)
+        selectionChanged()
+    }
+
+    #if DEBUG
+    /// Программное выделение для автоматических скриншотов.
+    func demoSelect() {
+        guard let page = pdfView.currentPage, let selection = page.selection(for: NSRange(location: 0, length: 80)) else { return }
+        pdfView.setCurrentSelection(selection, animate: false)
+        selectionChanged()
+    }
+    #endif
+
+    func selectionChanged() {
         selectedText = pdfView.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
@@ -201,6 +249,9 @@ struct PDFReaderView: View {
     @State private var editing: Highlight?
     @State private var sliderValue = 0.0
     @State private var isScrubbing = false
+    @State private var showSearch = false
+    @State private var toast: String?
+    @AppStorage("readerHintSeen") private var hintSeen = false
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.pageIndex == controller.pageIndex }
@@ -219,6 +270,8 @@ struct PDFReaderView: View {
         .navigationTitle(book.title)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Поиск по книге")
                 Button(action: toggleBookmark) {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
                 }
@@ -237,8 +290,15 @@ struct PDFReaderView: View {
                                  controller.clearSelection()
                              })
             } else if controller.isLoaded {
-                pageBar
+                VStack(spacing: 0) {
+                    if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
+                    pageBar
+                }
             }
+        }
+        .toast($toast)
+        .sheet(isPresented: $showSearch) {
+            PDFSearchSheet(controller: controller)
         }
         .animation(.spring(duration: 0.3), value: controller.selectedText.isEmpty)
         .sheet(isPresented: $showPanel) {
@@ -292,6 +352,25 @@ struct PDFReaderView: View {
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }
+        controller.pdfView.onMenuAction = { action in
+            switch action {
+            case "favorite": makeHighlight(color: "yellow", favorite: true)
+            case "comment": makeHighlight(color: "yellow", edit: true)
+            default: makeHighlight(color: "yellow")
+            }
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoSelect") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                controller.demoSelect()
+                if UserDefaults.standard.bool(forKey: "demoFavorite") {
+                    try? await Task.sleep(for: .seconds(1))
+                    makeHighlight(color: "yellow", favorite: true)
+                }
+            }
+        }
+        #endif
         var page = book.pdfPage
         var jump: Highlight?
         switch target {
@@ -332,7 +411,61 @@ struct PDFReaderView: View {
         context.insert(highlight)
         controller.addAnnotations(for: highlight)
         controller.clearSelection()
-        if favorite { Haptics.success() } else { Haptics.tap() }
+        hintSeen = true
+        if favorite {
+            Haptics.success()
+            toast = "Цитата сохранена в избранное"
+        } else {
+            Haptics.tap()
+        }
         if edit { editing = highlight }
+    }
+}
+
+struct PDFSearchSheet: View {
+    let controller: PDFReaderController
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var hits: [PDFSearchHit] = []
+    @State private var isSearching = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if isSearching {
+                    HStack { ProgressView(); Text("Поиск…").foregroundStyle(.secondary) }
+                } else if hits.isEmpty, query.count >= 2 {
+                    Text("Ничего не найдено").foregroundStyle(.secondary)
+                }
+                ForEach(hits) { hit in
+                    Button {
+                        dismiss()
+                        controller.show(hit)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(hit.snippet).font(.subheadline).lineLimit(3).multilineTextAlignment(.leading)
+                            Text("Страница \(hit.page + 1)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Слово или фраза")
+            .navigationTitle("Поиск по книге")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
+            }
+            .task(id: query) {
+                guard query.count >= 2 else { hits = []; return }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                isSearching = true
+                let found = await controller.search(query)
+                guard !Task.isCancelled else { return }
+                hits = found
+                isSearching = false
+            }
+        }
     }
 }

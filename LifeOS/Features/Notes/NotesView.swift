@@ -77,7 +77,7 @@ struct NotesView: View {
                 .searchable(text: $search, prompt: "Поиск по заметкам и тегам")
             }
         }
-        .background(Color.screen.ignoresSafeArea())
+        .background { AppBackground() }
         .navigationTitle("Заметки")
         .toolbar {
             Menu {

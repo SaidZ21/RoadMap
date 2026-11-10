@@ -123,7 +123,7 @@ struct CalendarView: View {
                     monthView
                 }
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .navigationTitle("Календарь")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
