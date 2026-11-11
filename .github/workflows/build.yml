@@ -110,6 +110,10 @@ jobs:
           sleep 12
           running || crash_report
           shot 00-first-launch
+          # Стартовая библиотека: 26 встроенных книг добавляются при первом запуске
+          sleep 25
+          launch -startTab 1; sleep 3; shot 00a-library-starter-books
+          launch -startTab 1 -startBook epub; sleep 8; shot 00b-reader-starter-book
 
           # 2. Демо-данные (только Debug-сборка, только по аргументу)
           launch -seedDemo YES
@@ -130,8 +134,6 @@ jobs:
           launch -startTab 1 -startBook pdf; sleep 5; shot 10-reader-pdf-text-mode
           launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 11-reader-green-background
 
-          launch -startTab 1 -demoCatalog YES; sleep 25; shot 11a-library-after-wikisource-download
-          launch -startTab 1 -startBook epub; sleep 8; shot 11b-reader-downloaded-book
           launch -startTab 3; shot 12-favorites
           launch -startTab 0; shot 13-today-after-reading
           xcrun simctl ui "$UDID" appearance dark

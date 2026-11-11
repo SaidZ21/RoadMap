@@ -58,13 +58,6 @@ struct LibraryView: View {
                         .accessibilityLabel("Импортировать книгу")
                         .disabled(isImporting)
                 }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        FreeBooksView()
-                    } label: {
-                        Label("Бесплатные книги", systemImage: "arrow.down.circle")
-                    }
-                }
             }
             .overlay {
                 if isImporting {
