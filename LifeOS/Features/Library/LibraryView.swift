@@ -58,6 +58,13 @@ struct LibraryView: View {
                         .accessibilityLabel("Импортировать книгу")
                         .disabled(isImporting)
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        FreeBooksView()
+                    } label: {
+                        Label("Бесплатные книги", systemImage: "arrow.down.circle")
+                    }
+                }
             }
             .overlay {
                 if isImporting {
@@ -90,6 +97,13 @@ struct LibraryView: View {
                 }
             }
             #if DEBUG
+            .task {
+                // Для автоматической проверки: `-demoCatalog YES` скачивает первую книгу каталога.
+                if UserDefaults.standard.bool(forKey: "demoCatalog"), let item = FreeBook.catalog.first,
+                   !books.contains(where: { $0.title.contains(item.title) }) {
+                    do { try await FreeBookLoader.download(item, into: context) } catch { importErrors = [error.localizedDescription] }
+                }
+            }
             .task {
                 // Для автоматических скриншотов: `-startBook pdf|epub` сразу открывает книгу.
                 guard let format = UserDefaults.standard.string(forKey: "startBook"),

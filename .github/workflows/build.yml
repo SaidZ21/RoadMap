@@ -130,6 +130,7 @@ jobs:
           launch -startTab 1 -startBook pdf; sleep 5; shot 10-reader-pdf-text-mode
           launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 11-reader-green-background
 
+          launch -startTab 1 -demoCatalog YES; sleep 25; shot 11a-library-after-wikisource-download
           launch -startTab 3; shot 12-favorites
           launch -startTab 0; shot 13-today-after-reading
           xcrun simctl ui "$UDID" appearance dark
