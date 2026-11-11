@@ -137,6 +137,66 @@ private let epubScript = #"""
       parent.normalize();
     }
   };
+  // ----- Честное чтение: абзац засчитывается, только если пробыл на экране столько, сколько нужно на его чтение.
+  var blocks = [], blockWords = [], visibleBlocks = {}, readSet = {}, totalWords = 0;
+  var credit = 0, activeSeconds = 0, lastActive = Date.now(), tick = 0, observer = null;
+  function collectBlocks() {
+    var list = document.body.querySelectorAll('p,li,blockquote,h1,h2,h3,h4,h5,h6,pre,dd,dt');
+    blocks = []; blockWords = []; totalWords = 0; visibleBlocks = {};
+    if (observer) { observer.disconnect(); }
+    observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var i = entry.target.lifeosIndex;
+        var enough = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= window.innerHeight * 0.6;
+        if (entry.isIntersecting && enough) { visibleBlocks[i] = true; } else { delete visibleBlocks[i]; }
+      });
+    }, { threshold: [0, 0.3, 0.6, 1] });
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.querySelector('p,li,blockquote')) { continue; }
+      var text = (el.textContent || '').trim();
+      if (!text) { continue; }
+      var w = text.split(/\s+/).length;
+      var cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+      if (cjk > w) { w = Math.ceil(cjk / 1.5); }
+      el.lifeosIndex = blocks.length;
+      blocks.push(el); blockWords.push(Math.max(1, w)); totalWords += Math.max(1, w);
+      observer.observe(el);
+    }
+  }
+  function reportRead() {
+    var read = 0, indexes = [];
+    for (var k in readSet) { indexes.push(Number(k)); read += blockWords[k] || 0; }
+    post({ type: 'read', indexes: indexes, readWords: read, totalWords: totalWords, seconds: activeSeconds });
+    activeSeconds = 0;
+  }
+  window.lifeosSetRead = function (indexes) {
+    collectBlocks();
+    readSet = {};
+    indexes.forEach(function (i) { if (i < blocks.length) { readSet[i] = true; } });
+    reportRead();
+  };
+  ['scroll', 'touchstart', 'touchmove'].forEach(function (name) {
+    window.addEventListener(name, function () { lastActive = Date.now(); }, { passive: true });
+  });
+  setInterval(function () {
+    if (document.hidden || !blocks.length || Date.now() - lastActive > 120000) { return; }
+    activeSeconds += 1;
+    credit += 8; // не быстрее 480 слов в минуту
+    var pending = Object.keys(visibleBlocks).map(Number).filter(function (i) { return !readSet[i]; }).sort(function (a, b) { return a - b; });
+    var changed = false;
+    for (var n = 0; n < pending.length; n++) {
+      var i = pending[n];
+      if (credit < blockWords[i]) { break; }
+      credit -= blockWords[i];
+      readSet[i] = true;
+      changed = true;
+    }
+    if (!pending.length) { credit = 0; }
+    tick += 1;
+    if (changed || tick % 10 === 0) { reportRead(); }
+  }, 1000);
+
   document.addEventListener('click', function (e) {
     var el = e.target;
     while (el && el !== document.body) {
@@ -338,6 +398,9 @@ final class EPUBReaderController {
     @ObservationIgnored private var fontScale = 100
     @ObservationIgnored var highlightsProvider: ((Int) -> [Highlight])?
     @ObservationIgnored var onTapHighlight: ((UUID) -> Void)?
+    /// Уже прочитанные абзацы главы (для восстановления) и отчёт о новых.
+    @ObservationIgnored var readProvider: ((Int) -> [Int])?
+    @ObservationIgnored var onRead: ((Int, [Int], Int, Int, Int) -> Void)?
 
     var spineIndex = 0
     var fraction = 0.0
@@ -451,6 +514,7 @@ final class EPUBReaderController {
         case .anchor(let name): script += "lifeosScrollToAnchor(\(Self.quote(name)));"
         }
         script += "lifeosReport();"
+        script += "lifeosSetRead(\(Self.json(readProvider?(spineIndex) ?? [])));"
         isLoading = false
         run(script)
     }
@@ -470,6 +534,12 @@ final class EPUBReaderController {
             } else {
                 selection = nil
             }
+        case "read":
+            let indexes = (body["indexes"] as? [NSNumber])?.map(\.intValue) ?? []
+            let read = (body["readWords"] as? NSNumber)?.intValue ?? 0
+            let total = (body["totalWords"] as? NSNumber)?.intValue ?? 0
+            let seconds = (body["seconds"] as? NSNumber)?.intValue ?? 0
+            onRead?(spineIndex, indexes, read, total, seconds)
         case "tap":
             if let id = (body["id"] as? String).flatMap(UUID.init(uuidString:)) { onTapHighlight?(id) }
         default:
@@ -517,6 +587,11 @@ private struct EPUBWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+struct WordPick: Identifiable {
+    let id = UUID()
+    let hanzi: String
+}
+
 struct EPUBReaderView: View {
     @Bindable var book: Book
     let manifest: EPUBManifest
@@ -528,6 +603,9 @@ struct EPUBReaderView: View {
     @AppStorage("readerHintSeen") private var hintSeen = false
     @State private var toast: String?
     @State private var showSettings = false
+    @State private var wordToAdd: WordPick?
+    @State private var log = ReadingLog()
+    @State private var honestProgress = 0.0
     @State private var controller = EPUBReaderController()
     @State private var showPanel = false
     @State private var editing: Highlight?
@@ -567,7 +645,8 @@ struct EPUBReaderView: View {
                              onCopy: {
                                  UIPasteboard.general.string = controller.selection?.text
                                  controller.clearSelection()
-                             })
+                             },
+                             onWord: Chinese.containsHanzi(controller.selection?.text ?? "") ? { addWord() } : nil)
             } else {
                 VStack(spacing: 0) {
                     if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
@@ -576,6 +655,11 @@ struct EPUBReaderView: View {
             }
         }
         .toast($toast)
+        .sheet(item: $wordToAdd) { pick in
+            if let words = AppStores.words {
+                QuickWordSheet(hanzi: pick.hanzi).modelContainer(words)
+            }
+        }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsSheet(themeSetting: $themeSetting, fontScale: $fontScale)
         }
@@ -618,10 +702,10 @@ struct EPUBReaderView: View {
             .accessibilityLabel("Предыдущая глава")
             Spacer()
             VStack(spacing: 4) {
-                Text("Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · \(Int((controller.progress * 100).rounded()))%")
+                Text("Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · прочитано \(Int((honestProgress * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                ProgressBar(progress: controller.progress, height: 3).frame(width: 160)
+                ProgressBar(progress: honestProgress, height: 3).frame(width: 160)
             }
             Spacer()
             Button { controller.open(controller.spineIndex + 1) } label: {
@@ -644,8 +728,15 @@ struct EPUBReaderView: View {
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }
+        log = ReadingLog.load(book.directory)
+        honestProgress = log.progress(manifest)
+        controller.readProvider = { index in log.chapter(index).read }
+        controller.onRead = { spine, indexes, read, total, seconds in
+            record(spine: spine, indexes: indexes, read: read, total: total, seconds: seconds)
+        }
         controller.webView.onMenuAction = { action in
             switch action {
+            case "word": addWord()
             case "favorite": makeHighlight(color: "yellow", favorite: true)
             case "comment": makeHighlight(color: "yellow", edit: true)
             default: makeHighlight(color: "yellow")
@@ -683,7 +774,31 @@ struct EPUBReaderView: View {
         guard force || moved else { return }
         book.spineIndex = controller.spineIndex
         book.spineScroll = controller.fraction
-        book.updateProgress(controller.progress)
+    }
+
+    /// Отчёт читалки: какие абзацы главы засчитаны как прочитанные и сколько секунд шло активное чтение.
+    private func record(spine: Int, indexes: [Int], read: Int, total: Int, seconds: Int) {
+        ReadingTracker.isTracking = true
+        ReadingTracker.activeSeconds += seconds
+        var chapter = log.chapter(spine)
+        guard total > 0, indexes.count != chapter.read.count || chapter.totalWords != total else { return }
+        chapter.read = indexes
+        chapter.readWords = read
+        chapter.totalWords = total
+        log.chapters[String(spine)] = chapter
+        log.save(book.directory)
+        honestProgress = log.progress(manifest)
+        book.updateProgress(honestProgress)
+    }
+
+    private func addWord() {
+        let text = (controller.selection?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 12 else {
+            toast = "Выделите одно слово"
+            return
+        }
+        controller.clearSelection()
+        wordToAdd = WordPick(hanzi: text)
     }
 
     private func toggleBookmark() {

@@ -16,6 +16,7 @@ struct LifeOSApp: App {
             container = nil
             loadError = error.localizedDescription
         }
+        AppStores.words = try? WordsContainer.make()
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         Self.configureAppearance()
     }
@@ -49,6 +50,14 @@ struct RootView: View {
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var openError: String?
 
+    @ViewBuilder private var wordsTab: some View {
+        if let words = AppStores.words {
+            WordsView().modelContainer(words)
+        } else {
+            EmptyStateView(symbol: "exclamationmark.triangle", title: "Словарь недоступен", message: "Не удалось открыть хранилище слов.")
+        }
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             TodayView()
@@ -57,11 +66,11 @@ struct RootView: View {
             LibraryView()
                 .tabItem { Label("Библиотека", systemImage: "books.vertical") }
                 .tag(1)
+            wordsTab
+                .tabItem { Label("Слова", systemImage: "character.book.closed") }
+                .tag(2)
             NavigationStack { FavoritesView() }
                 .tabItem { Label("Избранное", systemImage: "star") }
-                .tag(2)
-            RoadmapView()
-                .tabItem { Label("Планы", systemImage: "map") }
                 .tag(3)
             MoreView()
                 .tabItem { Label("Ещё", systemImage: "ellipsis.circle") }

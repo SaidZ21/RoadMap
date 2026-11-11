@@ -3,7 +3,7 @@ import SwiftData
 import UserNotifications
 
 enum MoreRoute: String, Hashable {
-    case calendar, notes, favorites, habits, analytics, settings
+    case route, plans, calendar, notes, favorites, habits, analytics, settings
 }
 
 struct MoreView: View {
@@ -18,10 +18,9 @@ struct MoreView: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    row(.calendar, "Календарь", "calendar", .red, "")
+                    row(.route, "Маршрут", "figure.walk", .brown, "")
+                    row(.plans, "Планы", "map", .orange, "")
                     row(.notes, "Заметки", "note.text", .orange, "\(notes.count)")
-                    row(.habits, "Привычки", "repeat", .green, "\(habits.filter { !$0.isArchived }.count)")
-                    row(.analytics, "Аналитика", "chart.bar.xaxis", .blue, "")
                 }
                 Section {
                     row(.settings, "Настройки", "gearshape.fill", .gray, "")
@@ -31,6 +30,8 @@ struct MoreView: View {
             .navigationTitle("Ещё")
             .navigationDestination(for: MoreRoute.self) { route in
                 switch route {
+                case .route: RouteView()
+                case .plans: RoadmapView()
                 case .calendar: CalendarView()
                 case .notes: NotesView()
                 case .favorites: FavoritesView()
