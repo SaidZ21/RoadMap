@@ -71,23 +71,31 @@ struct TodayView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    header
-                    quickActions
-
-                    if isEmptySystem {
-                        welcome
-                    } else {
-                        if !dailyPicks.isEmpty { dailySection }
-                        if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
-                        tasksSection
-                        if !habits.isEmpty { habitsSection }
-                        if let book = currentBook {
-                            ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
-                        }
-                        if !books.isEmpty { ReadingGoalCard(sessions: sessions) }
-                        if !goals.filter({ $0.status == .active }).isEmpty { goalsSection }
-                        if !upcoming.isEmpty { upcomingSection }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                            .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text(greeting).font(.largeTitle.weight(.semibold)).fontDesign(.serif)
                     }
+                    .padding(.top, 8)
+
+                    NavigationLink {
+                        RouteView()
+                    } label: {
+                        CharacterCard(sessions: sessions)
+                    }
+                    .buttonStyle(.plain)
+
+                    if let book = currentBook {
+                        ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                    }
+                    if !books.isEmpty { ReadingGoalCard(sessions: sessions) }
+                    if let words = AppStores.words {
+                        WordsDueCard().modelContainer(words)
+                    }
+                    if !dailyPicks.isEmpty { dailySection }
+                    quickActions
+                    if !todayTasks.isEmpty { tasksSection }
+                    if books.isEmpty && dailyPicks.isEmpty { welcome }
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 32)
@@ -228,23 +236,16 @@ struct TodayView: View {
                 context.insert(task)
                 sheet = .task(task)
             }
-            quickButton("Событие", "calendar.badge.plus") {
-                let cal = Calendar.current
-                let hour = min(cal.component(.hour, from: Date()) + 1, 23)
-                let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today
-                let event = Event(title: "", start: start, end: start.addingTimeInterval(3600))
-                context.insert(event)
-                sheet = .event(event, nil)
-            }
             quickButton("Заметка", "square.and.pencil") {
                 let note = Note(kind: .note)
                 context.insert(note)
                 sheet = .note(note)
             }
-            quickButton("Привычка", "repeat") {
-                let habit = Habit(name: "", order: DataService.nextOrder(allHabits) { $0.order })
-                context.insert(habit)
-                sheet = .habit(habit)
+            quickButton("Мысль", "lightbulb") {
+                let note = Note(kind: .thought)
+                note.isFavorite = true
+                context.insert(note)
+                sheet = .note(note)
             }
         }
     }
@@ -266,13 +267,11 @@ struct TodayView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Ваша система пока пуста").font(.title3.weight(.semibold))
-            Text("Здесь нет ничего предустановленного — вы строите её сами. С чего можно начать:")
-                .font(.subheadline).foregroundStyle(.secondary)
-            welcomeRow("map", "Создайте направление и первую цель во вкладке «Планы»")
-            welcomeRow("repeat", "Добавьте привычку, которую хотите выполнять регулярно")
-            welcomeRow("calendar", "Запланируйте событие или задачу на сегодня")
-            welcomeRow("books.vertical", "Импортируйте книгу в формате EPUB или PDF")
+            Text("С чего начать").font(.title3.weight(.semibold)).fontDesign(.serif)
+            welcomeRow("books.vertical", "Импортируйте книгу в формате EPUB или PDF во вкладке «Библиотека»")
+            welcomeRow("star", "Выделяйте в книге важное и сохраняйте цитаты в избранное")
+            welcomeRow("character.book.closed", "Добавляйте китайские слова во вкладке «Слова» и повторяйте их")
+            welcomeRow("figure.walk", "Честное чтение и повторение слов двигают персонажа по маршруту")
         }
         .card(padding: 20)
     }
@@ -443,5 +442,39 @@ struct ThoughtCard: View {
         .foregroundStyle(Color.primary)
         .card(padding: 18, radius: 22)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Сколько слов ждёт повторения; открывает тренировку. Работает в окружении хранилища слов.
+struct WordsDueCard: View {
+    @Query private var cards: [WordCard]
+    @State private var training = false
+
+    var body: some View {
+        let due = cards.filter { $0.isDue && !$0.isLearned && !$0.isBlank }
+        if !cards.isEmpty {
+            Button { training = true } label: {
+                HStack(spacing: 14) {
+                    Text("字").font(.system(size: 26, weight: .semibold)).foregroundStyle(Brand.accent)
+                        .frame(width: 56, height: 56)
+                        .background(Brand.accent.opacity(0.12), in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Слова").font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                        Text(due.isEmpty ? "Всё повторено" : "К повторению: \(due.count)")
+                            .font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    }
+                    Spacer()
+                    if Game.reviewsToday > 0 {
+                        Text("сегодня \(Game.reviewsToday)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .card()
+            }
+            .buttonStyle(.plain)
+            .fullScreenCover(isPresented: $training) {
+                TrainingView(mode: .flip, cards: Array((due.isEmpty ? cards.filter { !$0.isBlank } : due).shuffled().prefix(20)))
+            }
+        }
     }
 }

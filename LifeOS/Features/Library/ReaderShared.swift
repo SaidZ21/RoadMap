@@ -98,10 +98,13 @@ struct ReaderView: View {
         }
         .onAppear {
             openedAt = Date()
+            ReadingTracker.reset()
             book.lastOpenedAt = Date()
         }
         .onDisappear {
-            let seconds = Int(Date().timeIntervalSince(openedAt))
+            // Для текстовой читалки в зачёт идёт только активное время; для исходных страниц PDF — время открытия.
+            let seconds = ReadingTracker.isTracking ? ReadingTracker.activeSeconds : Int(Date().timeIntervalSince(openedAt))
+            ReadingTracker.reset()
             if seconds >= 20 {
                 context.insert(ReadingSession(day: Date().startOfDay, seconds: min(seconds, 6 * 3600), book: book))
             }

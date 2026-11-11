@@ -242,7 +242,8 @@ extension Book {
     func updateProgress(_ value: Double) {
         progress = min(max(value, 0), 1)
         if status == .new, progress > 0 { status = .reading }
-        if progress >= 0.999, status != .finished { status = .finished }
+        // Честный учёт редко даёт ровно 100% (обложки, пустые страницы), поэтому порог чуть ниже.
+        if progress >= 0.97, status != .finished { status = .finished }
     }
 }
 

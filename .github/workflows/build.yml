@@ -117,37 +117,25 @@ jobs:
           running || crash_report
 
           launch -startTab 0; shot 01-today; cpu today
-          launch -startTab 1; shot 02-library; cpu library
-          launch -startTab 3; shot 03-plans
-          launch -startTab 4; shot 04-more
-          launch -startTab 4 -startScreen calendar; shot 05-calendar
+          launch -startTab 1; shot 02-library
+          launch -startTab 2; shot 03-words
+          launch -startTab 4 -startScreen route; shot 04-route
+          launch -startTab 4 -startScreen plans; shot 05-plans
+          launch -startTab 4; shot 06-more
 
           # Главная функция: выделение текста в книге и сохранение цитаты в избранное
-          launch -startTab 1 -startBook epub; sleep 4; shot 06-reader-epub; cpu reader-epub
-          launch -startTab 1 -startBook epub -demoSelect YES; sleep 5; shot 07-reader-epub-selection
-          launch -startTab 1 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 08-reader-epub-saved
-          launch -startTab 1 -startBook pdf; sleep 5; shot 09a-reader-pdf-text-mode
-          launch -startTab 1 -startBook pdf -demoSelect YES; sleep 4; shot 09-reader-pdf-selection
-          launch -startTab 1 -startBook pdf -demoSelect YES -demoFavorite YES; sleep 4; shot 10-reader-pdf-saved
+          launch -startTab 1 -startBook epub; sleep 12; shot 07-reader-epub-honest-progress; cpu reader-epub
+          launch -startTab 1 -startBook epub -demoSelect YES; sleep 5; shot 08-reader-epub-selection
+          launch -startTab 1 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 09-reader-epub-saved
+          launch -startTab 1 -startBook pdf; sleep 5; shot 10-reader-pdf-text-mode
+          launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 11-reader-green-background
 
-          launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 10a-reader-green-background
-          xcrun simctl spawn "$UDID" notifyutil -p com.apple.springboard.rotate 2>/dev/null || true
-          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke (ASCII character 29) using command down' 2>/dev/null || true
-          sleep 3; shot 10b-reader-landscape
-          launch -startTab 0; sleep 2; shot 10c-today-landscape
-          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke (ASCII character 28) using command down' 2>/dev/null || true
-          sleep 2
-          launch -startTab 2; shot 11-quotes; cpu quotes
-          launch -startTab 0; shot 12-today-with-quote
-          launch -startTab 1; shot 13-library-with-quotes
-          launch -startTab 4 -startScreen notes; shot 14-notes
-          launch -startTab 4 -startScreen habits; shot 15-habits
-          launch -startTab 4 -startScreen analytics; shot 16-analytics
+          launch -startTab 3; shot 12-favorites
+          launch -startTab 0; shot 13-today-after-reading
           xcrun simctl ui "$UDID" appearance dark
-          launch -startTab 0; shot 17-today-dark
-          launch -startTab 1; shot 18-library-dark
-          launch -startTab 2; shot 19-quotes-dark
-          launch -startTab 1 -startBook epub; sleep 4; shot 20-reader-epub-dark
+          launch -startTab 0; shot 14-today-dark
+          launch -startTab 2; shot 15-words-dark
+          launch -startTab 4 -startScreen route; shot 16-route-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
 

@@ -325,6 +325,35 @@ struct BookDetailView: View {
                 }
             }
 
+            if let manifest = BookImporter.loadManifest(for: book.directory), manifest.spine.count > 1 {
+                let log = ReadingLog.load(book.directory)
+                Section {
+                    ForEach(Array(manifest.spine.indices), id: \.self) { index in
+                        let fraction = log.chapter(index).fraction
+                        let title = manifest.title(forSpine: index)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(title.isEmpty ? "Раздел \(index + 1)" : title).font(.subheadline).lineLimit(1)
+                                Spacer()
+                                if fraction >= 0.9 {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.sage)
+                                } else if index < book.spineIndex {
+                                    Text("пролистано").font(.caption2).foregroundStyle(.orange)
+                                } else {
+                                    Text("\(Int((fraction * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                            ProgressBar(progress: fraction, color: fraction >= 0.9 ? Brand.sage : Brand.accent, height: 4)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Маршрут книги")
+                } footer: {
+                    Text("Раздел засчитывается, когда его текст действительно был на экране достаточно долго. Пролистанные разделы отмечены отдельно.")
+                }
+            }
+
             if !book.bookmarkList.isEmpty {
                 Section("Закладки") {
                     ForEach(book.bookmarkList) { bookmark in

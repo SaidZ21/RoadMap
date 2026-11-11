@@ -8,7 +8,8 @@ enum ReaderMenu {
         UIMenu(title: "", options: .displayInline, children: [
             UIAction(title: "В избранное", image: UIImage(systemName: "star")) { _ in handler("favorite") },
             UIAction(title: "Выделить", image: UIImage(systemName: "highlighter")) { _ in handler("highlight") },
-            UIAction(title: "Заметка", image: UIImage(systemName: "text.bubble")) { _ in handler("comment") }
+            UIAction(title: "Заметка", image: UIImage(systemName: "text.bubble")) { _ in handler("comment") },
+            UIAction(title: "В слова", image: UIImage(systemName: "character.book.closed")) { _ in handler("word") }
         ])
     }
 }
@@ -19,6 +20,8 @@ struct SelectionBar: View {
     let onQuote: () -> Void
     let onComment: () -> Void
     let onCopy: () -> Void
+    /// Показывается, когда выделен китайский текст.
+    var onWord: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -47,6 +50,12 @@ struct SelectionBar: View {
                     Image(systemName: "doc.on.doc").font(.title3).frame(maxWidth: .infinity)
                 }
                 .accessibilityLabel("Скопировать")
+                if let onWord {
+                    Button(action: onWord) {
+                        Text("字").font(.title3.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .accessibilityLabel("Добавить в слова")
+                }
             }
         }
         .padding(14)

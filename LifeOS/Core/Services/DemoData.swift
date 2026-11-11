@@ -187,6 +187,20 @@ enum DemoData {
             c.insert(book)
         }
 
+        if let words = AppStores.words?.mainContext, DataService.all(WordCard.self, words).isEmpty {
+            let demo: [(String, String, String)] = [
+                ("你好", "nǐ hǎo", "привет"), ("谢谢", "xièxie", "спасибо"), ("书", "shū", "книга"),
+                ("学习", "xuéxí", "учиться"), ("朋友", "péngyou", "друг"), ("今天", "jīntiān", "сегодня")
+            ]
+            for (index, item) in demo.enumerated() {
+                let card = WordCard(hanzi: item.0, pinyin: item.1, translation: item.2, deck: "HSK 1")
+                card.box = index % 4
+                words.insert(card)
+            }
+            words.insert(StudyText(title: "我的朋友", body: "今天我和朋友一起学习。我们喜欢看书。谢谢你！"))
+            try? words.save()
+        }
+
         try? c.save()
     }
 
