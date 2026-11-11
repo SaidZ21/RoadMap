@@ -130,6 +130,13 @@ jobs:
           launch -startTab 1 -startBook pdf -demoSelect YES; sleep 4; shot 09-reader-pdf-selection
           launch -startTab 1 -startBook pdf -demoSelect YES -demoFavorite YES; sleep 4; shot 10-reader-pdf-saved
 
+          launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 10a-reader-green-background
+          xcrun simctl spawn "$UDID" notifyutil -p com.apple.springboard.rotate 2>/dev/null || true
+          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke (ASCII character 29) using command down' 2>/dev/null || true
+          sleep 3; shot 10b-reader-landscape
+          launch -startTab 0; sleep 2; shot 10c-today-landscape
+          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke (ASCII character 28) using command down' 2>/dev/null || true
+          sleep 2
           launch -startTab 2; shot 11-quotes; cpu quotes
           launch -startTab 0; shot 12-today-with-quote
           launch -startTab 1; shot 13-library-with-quotes

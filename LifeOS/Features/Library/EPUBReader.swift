@@ -17,22 +17,20 @@ private let epubScript = #"""
   var style = document.createElement('style');
   head.appendChild(style);
 
-  window.lifeosSetTheme = function (theme, scale) {
-    var dark = theme === 'dark';
-    var fg = dark ? '#E9E3D8' : (theme === 'sepia' ? '#3B2F20' : '#2D2722');
-    var bg = dark ? '#1B1916' : (theme === 'sepia' ? '#F1E6CC' : '#FCF9F3');
-    var link = dark ? '#E0906F' : '#B5593C';
+  window.lifeosSetTheme = function (bg, fg, link, force, scale) {
     var css = 'html{-webkit-text-size-adjust:' + scale + '% !important;background:' + bg + ' !important;}' +
-      'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 !important;' +
+      'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 auto !important;' +
       'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
-      'overflow-wrap:break-word;max-width:100% !important;width:auto !important;height:auto !important;' +
+      'overflow-wrap:break-word;max-width:44em !important;width:auto !important;height:auto !important;' +
       '-webkit-column-count:auto !important;-webkit-user-select:text;font-family:ui-serif,"New York",Georgia,serif;}' +
+      'p{text-indent:1.6em !important;margin-top:0 !important;margin-bottom:0.35em !important;}' +
+      'h1+p,h2+p,h3+p,h4+p,blockquote p,li p,td p{text-indent:0 !important;}' +
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
       'a{color:' + link + ' !important;}' +
       '::selection{background:rgba(181,89,60,0.28);}' +
       '.lifeos-hl{border-radius:3px;cursor:pointer;}';
-    if (theme !== 'light') {
+    if (force) {
       css += 'body *:not(.lifeos-hl):not(a){color:' + fg + ' !important;background-color:transparent !important;}';
     }
     style.textContent = css;
@@ -62,7 +60,7 @@ private let epubScript = #"""
     return max <= 4 ? 1 : Math.min(1, Math.max(0, window.scrollY / max));
   }
   window.lifeosReport = function () { post({ type: 'scroll', fraction: fraction() }); };
-  window.lifeosScrollTo = function (f) { window.scrollTo(0, Math.max(0, maxScroll()) * f); };
+  window.lifeosScrollTo = function (f) { lastFraction = f; window.scrollTo(0, Math.max(0, maxScroll()) * f); };
   window.lifeosScrollToHighlight = function (id) {
     var el = document.querySelector('[data-hid="' + id + '"]');
     if (el) { el.scrollIntoView({ block: 'center' }); }
@@ -72,8 +70,17 @@ private let epubScript = #"""
     if (el) { el.scrollIntoView(); }
   };
 
+  // При повороте экрана высота страницы меняется: место чтения восстанавливается по доле прокрутки.
+  var lastFraction = 0, resizing = false, resizeTimer = null;
+  window.addEventListener('resize', function () {
+    resizing = true;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { window.lifeosScrollTo(lastFraction); resizing = false; window.lifeosReport(); }, 200);
+  });
+
   var scrollTimer = null;
   window.addEventListener('scroll', function () {
+    if (!resizing) { lastFraction = fraction(); }
     if (scrollTimer) { return; }
     scrollTimer = setTimeout(function () { scrollTimer = null; window.lifeosReport(); }, 250);
   }, { passive: true });
@@ -153,15 +160,21 @@ final class ReaderWebView: WKWebView {
     }
 }
 
+/// Фон страницы при чтении.
 enum ReaderTheme: String, CaseIterable {
-    case auto, light, sepia, dark
+    case auto, light, white, sepia, gray, green, blue, dark, black
 
     var title: String {
         switch self {
-        case .auto: "Как в системе"
-        case .light: "Светлая"
+        case .auto: "Авто"
+        case .light: "Бумага"
+        case .white: "Белый"
         case .sepia: "Сепия"
-        case .dark: "Тёмная"
+        case .gray: "Серый"
+        case .green: "Зелёный"
+        case .blue: "Голубой"
+        case .dark: "Ночь"
+        case .black: "Чёрный"
         }
     }
 
@@ -169,12 +182,103 @@ enum ReaderTheme: String, CaseIterable {
         self == .auto ? (scheme == .dark ? .dark : .light) : self
     }
 
-    var background: UIColor {
+    /// Фон, текст, ссылки (hex).
+    private var colors: (bg: String, fg: String, link: String) {
         switch self {
-        case .dark: UIColor(red: 0.106, green: 0.098, blue: 0.086, alpha: 1)
-        case .sepia: UIColor(red: 0.945, green: 0.902, blue: 0.80, alpha: 1)
-        default: UIColor(red: 0.988, green: 0.976, blue: 0.953, alpha: 1)
+        case .auto, .light: ("#FCF9F3", "#2D2722", "#B5593C")
+        case .white: ("#FFFFFF", "#1C1C1E", "#B5593C")
+        case .sepia: ("#F1E6CC", "#3B2F20", "#9A4A2F")
+        case .gray: ("#E4E2DD", "#2A2927", "#9A4A2F")
+        case .green: ("#DCE8D5", "#23301F", "#7A4A2A")
+        case .blue: ("#DDE7F0", "#1F2A36", "#8A4A30")
+        case .dark: ("#1B1916", "#E9E3D8", "#E0906F")
+        case .black: ("#000000", "#D8D8D8", "#E0906F")
         }
+    }
+
+    var isDark: Bool { self == .dark || self == .black }
+
+    /// Аргументы для lifeosSetTheme: цвета и нужно ли перекрашивать собственные цвета книги.
+    var scriptArguments: String {
+        let c = colors
+        let force = self != .light && self != .white && self != .auto
+        return "'\(c.bg)', '\(c.fg)', '\(c.link)', \(force)"
+    }
+
+    var background: UIColor {
+        let hex = colors.bg.dropFirst()
+        let value = UInt32(hex, radix: 16) ?? 0xFFFFFF
+        return UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+                       blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// Настройки чтения: цвет фона и размер шрифта.
+struct ReaderSettingsSheet: View {
+    @Binding var themeSetting: String
+    @Binding var fontScale: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Цвет фона").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 14) {
+                        ForEach(ReaderTheme.allCases, id: \.self) { theme in
+                            let selected = themeSetting == theme.rawValue
+                            Button {
+                                themeSetting = theme.rawValue
+                                Haptics.tap()
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        if theme == .auto {
+                                            Circle().fill(LinearGradient(colors: [Color(uiColor: ReaderTheme.light.background), Color(uiColor: ReaderTheme.dark.background)],
+                                                                         startPoint: .leading, endPoint: .trailing))
+                                        } else {
+                                            Circle().fill(Color(uiColor: theme.background))
+                                        }
+                                        Text("Аа").font(.callout.weight(.medium)).fontDesign(.serif)
+                                            .foregroundStyle(theme.isDark ? Color.white : Color.black)
+                                            .opacity(theme == .auto ? 0 : 1)
+                                    }
+                                    .frame(width: 48, height: 48)
+                                    .overlay { Circle().strokeBorder(selected ? Brand.accent : Color.secondary.opacity(0.3), lineWidth: selected ? 3 : 1) }
+                                    Text(theme.title).font(.caption2).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Фон: \(theme.title)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Размер шрифта").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Button { fontScale = max(fontScale - 10, 70) } label: {
+                            Text("А").font(.callout).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        }
+                        .accessibilityLabel("Мельче")
+                        Text("\(fontScale)%").font(.subheadline.monospacedDigit()).frame(width: 56)
+                        Button { fontScale = min(fontScale + 10, 220) } label: {
+                            Text("А").font(.title2).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
+                        .accessibilityLabel("Крупнее")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .navigationTitle("Настройки чтения")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
+            }
+        }
+        .presentationDetents([.height(400), .large])
     }
 }
 
@@ -319,7 +423,7 @@ final class EPUBReaderController {
         self.fontScale = fontScale
         applyBackground()
         // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
-        run("lifeosSetTheme('\(theme.rawValue)', \(fontScale)); lifeosScrollTo(\(fraction));")
+        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); lifeosScrollTo(\(fraction));")
     }
 
     func apply(_ highlight: Highlight) {
@@ -338,7 +442,7 @@ final class EPUBReaderController {
     // MARK: События из WebView
 
     fileprivate func didFinishLoading() {
-        var script = "lifeosSetTheme('\(theme.rawValue)', \(fontScale));"
+        var script = "lifeosSetTheme(\(theme.scriptArguments), \(fontScale));"
         let highlights = (highlightsProvider?(spineIndex) ?? []).map(Self.payload)
         script += "lifeosApplyAll(\(Self.json(highlights)));"
         switch pending {
@@ -423,6 +527,7 @@ struct EPUBReaderView: View {
     @AppStorage("epubTheme") private var themeSetting = ReaderTheme.auto.rawValue
     @AppStorage("readerHintSeen") private var hintSeen = false
     @State private var toast: String?
+    @State private var showSettings = false
     @State private var controller = EPUBReaderController()
     @State private var showPanel = false
     @State private var editing: Highlight?
@@ -444,17 +549,8 @@ struct EPUBReaderView: View {
         .navigationTitle(controller.chapterTitle.isEmpty ? book.title : controller.chapterTitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Button("Крупнее", systemImage: "textformat.size.larger") { fontScale = min(fontScale + 10, 220) }
-                    Button("Мельче", systemImage: "textformat.size.smaller") { fontScale = max(fontScale - 10, 70) }
-                    Button("Стандартный размер") { fontScale = 100 }
-                    Picker("Тема", selection: $themeSetting) {
-                        ForEach(ReaderTheme.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-                    }
-                } label: {
-                    Image(systemName: "textformat.size")
-                }
-                .accessibilityLabel("Размер шрифта")
+                Button { showSettings = true } label: { Image(systemName: "textformat.size") }
+                    .accessibilityLabel("Цвет фона и размер шрифта")
                 Button(action: toggleBookmark) {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
                 }
@@ -480,6 +576,9 @@ struct EPUBReaderView: View {
             }
         }
         .toast($toast)
+        .sheet(isPresented: $showSettings) {
+            ReaderSettingsSheet(themeSetting: $themeSetting, fontScale: $fontScale)
+        }
         .animation(.spring(duration: 0.3), value: controller.selection != nil)
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
