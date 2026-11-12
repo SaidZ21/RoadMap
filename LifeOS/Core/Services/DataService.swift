@@ -144,6 +144,8 @@ enum DataService {
     static func delete(_ book: Book, _ c: ModelContext) {
         for highlight in book.highlights ?? [] { cleanup(highlight.uid, c) }
         cleanup(book.uid, c)
+        // Незавершённые единицы чтения уходят вместе с книгой; заработанные билеты остаются.
+        for record in GameTicketService.records(bookUID: book.uid, c) where !record.isCompleted { c.delete(record) }
         FileStore.remove(book.directory)
         c.delete(book)
     }
@@ -158,6 +160,9 @@ enum DataService {
         for note in all(Note.self, c) { delete(note, c) }
         for link in all(EntityLink.self, c) { c.delete(link) }
         for attachment in all(FileAttachment.self, c) { delete(attachment, c) }
+        for record in all(ReadingUnitRecord.self, c) { c.delete(record) }
+        for run in all(EvolutionRun.self, c) { c.delete(run) }
+        for profile in all(EvolutionProfile.self, c) { c.delete(profile) }
         try? c.save()
     }
 
