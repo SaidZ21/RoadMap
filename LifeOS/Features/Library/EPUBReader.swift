@@ -352,8 +352,10 @@ struct EPUBReaderView: View {
     let target: ReaderTarget?
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("epubFontScale") private var fontScale = 100
     @State private var controller = EPUBReaderController()
+    @State private var tracker = ReadingUnitTracker()
     @State private var showPanel = false
     @State private var editing: Highlight?
 
@@ -396,10 +398,16 @@ struct EPUBReaderView: View {
                                  controller.clearSelection()
                              })
             } else {
-                chapterBar
+                VStack(spacing: 0) {
+                    ReadingUnitBar(tracker: tracker)
+                    chapterBar
+                }
             }
         }
         .animation(.spring(duration: 0.3), value: controller.selection != nil)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if scenePhase == .active { tracker.tick() }
+        }
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
                         toc: manifest.toc.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
@@ -419,7 +427,10 @@ struct EPUBReaderView: View {
                            })
         }
         .onAppear(perform: start)
-        .onDisappear { controller.teardown() }
+        .onDisappear {
+            tracker.flush()
+            controller.teardown()
+        }
         .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
         .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
@@ -455,6 +466,7 @@ struct EPUBReaderView: View {
     private func start() {
         guard !controller.isConfigured else { return }
         controller.configure(root: book.contentURL, manifest: manifest, dark: colorScheme == .dark, fontScale: fontScale)
+        tracker.configure(book: book, units: ReadingUnits.epub(manifest), sizes: manifest.sizes, context: context)
         controller.highlightsProvider = { index in
             book.highlightList.filter { $0.pageIndex < 0 && $0.spineIndex == index }
         }
@@ -476,6 +488,7 @@ struct EPUBReaderView: View {
         book.spineIndex = controller.spineIndex
         book.spineScroll = controller.fraction
         book.updateProgress(controller.progress)
+        tracker.moveEPUB(spineIndex: controller.spineIndex, fraction: controller.fraction)
     }
 
     private func toggleBookmark() {

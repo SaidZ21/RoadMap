@@ -196,7 +196,11 @@ struct PDFReaderView: View {
     @Bindable var book: Book
     let target: ReaderTarget?
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @State private var controller = PDFReaderController()
+    @State private var tracker = ReadingUnitTracker()
+    @State private var hasOutlineUnits = true
+    @State private var showUnits = false
     @State private var showPanel = false
     @State private var editing: Highlight?
     @State private var sliderValue = 0.0
@@ -219,6 +223,10 @@ struct PDFReaderView: View {
         .navigationTitle(book.title)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                if controller.isLoaded, !hasOutlineUnits {
+                    Button { showUnits = true } label: { Image(systemName: "ticket") }
+                        .accessibilityLabel("Разделы чтения для билетов")
+                }
                 Button(action: toggleBookmark) {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
                 }
@@ -237,10 +245,24 @@ struct PDFReaderView: View {
                                  controller.clearSelection()
                              })
             } else if controller.isLoaded {
-                pageBar
+                VStack(spacing: 0) {
+                    ReadingUnitBar(tracker: tracker)
+                    pageBar
+                }
             }
         }
         .animation(.spring(duration: 0.3), value: controller.selectedText.isEmpty)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if scenePhase == .active, controller.isLoaded { tracker.tick() }
+        }
+        .sheet(isPresented: $showUnits) {
+            PDFUnitsSheet(book: book, pageCount: controller.pageCount, currentPage: controller.pageIndex) {
+                tracker.replaceUnits(customUnits(), page: controller.pageIndex)
+            }
+        }
+        .onChange(of: controller.isLoaded) { _, loaded in
+            if loaded { setupUnits() }
+        }
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
                         toc: controller.outline.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
@@ -260,9 +282,13 @@ struct PDFReaderView: View {
                            })
         }
         .onAppear(perform: start)
-        .onDisappear { controller.teardown() }
+        .onDisappear {
+            tracker.flush()
+            controller.teardown()
+        }
         .onChange(of: controller.pageIndex) { _, index in
             guard controller.isLoaded else { return }
+            tracker.movePDF(page: index)
             book.pdfPage = index
             book.updateProgress(Double(index + 1) / Double(max(controller.pageCount, 1)))
             if !isScrubbing { sliderValue = Double(index) }
@@ -307,6 +333,20 @@ struct PDFReaderView: View {
                 controller.go(to: jump)
             }
         }
+    }
+
+    /// Главы берутся из оглавления PDF; если его нет — из разделов, заданных пользователем.
+    private func setupUnits() {
+        let outline = ReadingUnits.pdfOutline(controller.outline, pageCount: controller.pageCount)
+        hasOutlineUnits = !outline.isEmpty
+        tracker.configure(book: book, units: outline.isEmpty ? customUnits() : outline, context: context)
+        tracker.movePDF(page: controller.pageIndex)
+    }
+
+    private func customUnits() -> [ReadingUnit] {
+        GameTicketService.records(bookUID: book.uid, context)
+            .filter { $0.source == .pdfCustom && !$0.isDeleted }
+            .map(\.unit)
     }
 
     private func toggleBookmark() {

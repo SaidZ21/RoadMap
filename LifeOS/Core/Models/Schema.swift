@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Версионированная схема: все модели живут внутри SchemaV1, чтобы будущие изменения
+/// Версионированная схема: модели живут внутри SchemaV1/SchemaV2, чтобы будущие изменения
 /// проходили через SchemaMigrationPlan без потери данных.
 enum SchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
@@ -13,9 +13,20 @@ enum SchemaV1: VersionedSchema {
     }
 }
 
+/// Версия 2 добавляет учёт единиц чтения и данные игры Evolution. Модели версии 1 не меняются,
+/// поэтому миграция лёгкая: существующие данные остаются на месте.
+enum SchemaV2: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        SchemaV1.models + [ReadingUnitRecord.self, EvolutionProfile.self, EvolutionRun.self]
+    }
+}
+
 enum LifeOSMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [SchemaV1.self] }
-    static var stages: [MigrationStage] { [] }
+    static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self] }
+    static var stages: [MigrationStage] {
+        [.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self)]
+    }
 }
 
 typealias Area = SchemaV1.Area
@@ -32,10 +43,13 @@ typealias ReadingSession = SchemaV1.ReadingSession
 typealias Note = SchemaV1.Note
 typealias FileAttachment = SchemaV1.FileAttachment
 typealias EntityLink = SchemaV1.EntityLink
+typealias ReadingUnitRecord = SchemaV2.ReadingUnitRecord
+typealias EvolutionProfile = SchemaV2.EvolutionProfile
+typealias EvolutionRun = SchemaV2.EvolutionRun
 
 enum AppContainer {
     static func make(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV1.self)
+        let schema = Schema(versionedSchema: SchemaV2.self)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, migrationPlan: LifeOSMigrationPlan.self, configurations: [config])
     }
