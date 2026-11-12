@@ -10,6 +10,8 @@ targets:
     type: application
     platform: iOS
     sources: [LifeOS]
+    scheme:
+      testTargets: [LifeOSTests]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.lifeos
@@ -25,3 +27,14 @@ targets:
         SWIFT_STRICT_CONCURRENCY: minimal
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
+  # Тесты есть только в этой конфигурации: LifeOS.xcodeproj написан вручную и тестовой цели не содержит.
+  LifeOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [LifeOSTests]
+    dependencies:
+      - target: LifeOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"

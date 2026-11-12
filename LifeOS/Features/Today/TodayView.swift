@@ -78,6 +78,7 @@ struct TodayView: View {
                         if let book = currentBook {
                             ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                         }
+                        if !books.isEmpty { EvolutionTodayCard() }
                         if !goals.filter({ $0.status == .active }).isEmpty { goalsSection }
                         if !upcoming.isEmpty { upcomingSection }
                     }

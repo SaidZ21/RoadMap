@@ -6,6 +6,7 @@ struct MoreView: View {
     @Query private var notes: [Note]
     @Query(filter: #Predicate<Highlight> { $0.isFavorite }) private var quotes: [Highlight]
     @Query private var habits: [Habit]
+    @Query private var readingUnits: [ReadingUnitRecord]
 
     var body: some View {
         NavigationStack {
@@ -15,6 +16,11 @@ struct MoreView: View {
                     row("Избранное", "star.fill", .yellow, "\(quotes.count + notes.filter(\.isFavorite).count)") { FavoritesView() }
                     row("Привычки", "repeat", .green, "\(habits.filter { !$0.isArchived }.count)") { HabitsView() }
                     row("Аналитика", "chart.bar.xaxis", .blue, "") { AnalyticsView() }
+                }
+                Section {
+                    row("Evolution", "pawprint.fill", .mint, "\(readingUnits.filter(\.isTicket).count)") { GameHubView() }
+                } footer: {
+                    Text("Игра-экспедиция. Билеты выдаются за прочитанные главы.")
                 }
                 Section {
                     row("Настройки", "gearshape.fill", .gray, "") { SettingsView() }
@@ -90,7 +96,7 @@ struct SettingsView: View {
             } header: {
                 Text("Данные")
             } footer: {
-                Text("Все данные хранятся только на этом устройстве. Резервная копия содержит цели, задачи, события, привычки, заметки, выделения и связи — без файлов книг и вложений.")
+                Text("Все данные хранятся только на этом устройстве. Резервная копия содержит цели, задачи, события, привычки, заметки, выделения, связи, завершённые главы с билетами и прогресс Evolution — без файлов книг и вложений.")
             }
 
             Section("О приложении") {
