@@ -9,6 +9,7 @@ private struct EditorChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .screenBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -70,7 +71,6 @@ struct GoalEditorView: View {
     @Bindable var goal: Goal
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Area.order) private var areas: [Area]
 
     var body: some View {
         Form {
@@ -80,9 +80,6 @@ struct GoalEditorView: View {
                 TextField("Зачем мне это? Критерий достижения", text: $goal.detail, axis: .vertical).lineLimit(2...8)
             }
             Section {
-                Picker("Направление", selection: $goal.area) {
-                    ForEach(areas) { Text($0.name).tag(Optional($0)) }
-                }
                 Picker("Статус", selection: $goal.status) {
                     ForEach(ItemStatus.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

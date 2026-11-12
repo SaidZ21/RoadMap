@@ -103,7 +103,7 @@ struct CalendarView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        Group {
             VStack(spacing: 0) {
                 Picker("Режим", selection: $mode) {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -123,7 +123,7 @@ struct CalendarView: View {
                     monthView
                 }
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .navigationTitle("Календарь")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -135,7 +135,7 @@ struct CalendarView: View {
                         Button("Событие", systemImage: "calendar.badge.plus", action: addEvent)
                         Button("Задача", systemImage: "checkmark.circle", action: addTask)
                     } label: {
-                        Image(systemName: "plus.circle.fill").font(.title3)
+                        Image(systemName: "plus")
                     }
                     .accessibilityLabel("Добавить")
                 }

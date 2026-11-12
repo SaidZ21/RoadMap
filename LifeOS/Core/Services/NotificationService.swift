@@ -48,20 +48,8 @@ enum NotificationService {
     private static func plan(_ context: ModelContext) -> [Planned] {
         let cal = Calendar.current
         let now = Date()
-        var repeating: [Planned] = []
+        let repeating: [Planned] = []
         var oneOff: [Planned] = []
-
-        for habit in DataService.all(Habit.self, context) where habit.reminderOn && !habit.isArchived {
-            let days: [Int?] = habit.frequency == .weekdays && !habit.weekdays.isEmpty ? habit.weekdays.map { Optional($0) } : [nil]
-            for weekday in days {
-                var c = DateComponents()
-                c.hour = habit.reminderHour
-                c.minute = habit.reminderMinute
-                c.weekday = weekday
-                repeating.append(Planned(id: "habit-\(habit.uid.uuidString)-\(weekday ?? 0)", title: habit.name,
-                                         body: "Время для привычки", components: c, repeats: true, sortDate: now))
-            }
-        }
 
         let events = DataService.all(Event.self, context).filter { $0.reminderMinutes >= 0 }
         for offset in 0..<horizonDays {

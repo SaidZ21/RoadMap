@@ -59,30 +59,133 @@ enum Haptics {
 }
 
 extension Color {
-    static let screen = Color(.systemGroupedBackground)
-    static let card = Color(.secondarySystemGroupedBackground)
+    fileprivate static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+    /// Тёплый бежевый фон приложения.
+    static let screen = dynamic(light: UIColor(red: 0.953, green: 0.929, blue: 0.886, alpha: 1),
+                                dark: UIColor(red: 0.106, green: 0.098, blue: 0.086, alpha: 1))
+    /// Поверхность карточки: светлый «бумажный» оттенок.
+    static let card = dynamic(light: UIColor(red: 0.988, green: 0.976, blue: 0.953, alpha: 1),
+                              dark: UIColor(red: 0.157, green: 0.145, blue: 0.129, alpha: 1))
+    static let cardStroke = dynamic(light: UIColor(red: 0.895, green: 0.86, blue: 0.795, alpha: 1),
+                                    dark: UIColor(white: 1, alpha: 0.08))
+}
+
+/// Палитра: бежевая основа, тёмный «чернильный» цвет для акцентных блоков, терракотовый акцент, шалфей.
+enum Brand {
+    static let accent = Color.dynamic(light: UIColor(red: 0.71, green: 0.35, blue: 0.235, alpha: 1),
+                                      dark: UIColor(red: 0.88, green: 0.57, blue: 0.44, alpha: 1))
+    static let sage = Color.dynamic(light: UIColor(red: 0.42, green: 0.52, blue: 0.40, alpha: 1),
+                                    dark: UIColor(red: 0.60, green: 0.70, blue: 0.57, alpha: 1))
+    static let ink = Color.dynamic(light: UIColor(red: 0.176, green: 0.153, blue: 0.133, alpha: 1),
+                                   dark: UIColor(red: 0.215, green: 0.198, blue: 0.176, alpha: 1))
+    static let cream = Color(red: 0.98, green: 0.96, blue: 0.92)
+    // Прежние имена оставлены, чтобы экраны использовали новую палитру без правок.
+    static let violet = accent
+    static let purple = accent
+    static let coral = sage
+    static let gradient = LinearGradient(colors: [ink, ink], startPoint: .top, endPoint: .bottom)
+}
+
+/// Фон приложения: ровный тёплый бежевый.
+struct AppBackground: View {
+    var body: some View {
+        Color.screen.ignoresSafeArea()
+    }
+}
+
+private struct CardModifier: ViewModifier {
+    let padding: CGFloat
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.card)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1)
+            }
+    }
 }
 
 extension View {
-    func card(padding: CGFloat = 16) -> some View {
-        self.padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    func card(padding: CGFloat = 16, radius: CGFloat = 24) -> some View {
+        modifier(CardModifier(padding: padding, radius: radius))
     }
 
     /// Оформление строки List в виде отдельной карточки.
     func cardRow() -> some View {
         self.listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(Color.card)
-                    .padding(.vertical, 3)
+                    .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1) }
+                    .padding(.vertical, 4)
             )
     }
 
+    /// Градиентный фон приложения под списком или прокруткой.
     func screenBackground() -> some View {
-        self.scrollContentBackground(.hidden).background(Color.screen.ignoresSafeArea())
+        self.scrollContentBackground(.hidden).background { AppBackground() }
     }
+
+    /// Градиентная «героическая» карточка с белым текстом.
+    func heroCard(padding: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.gradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+}
+
+/// Основная кнопка с фирменным градиентом.
+struct GradientButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .background(Brand.accent, in: Capsule())
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+/// Короткое всплывающее подтверждение.
+private struct ToastModifier: ViewModifier {
+    @Binding var text: String?
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if let text {
+                Label(text, systemImage: "star.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Brand.gradient, in: Capsule())
+                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .task(id: text) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation { self.text = nil }
+                    }
+            }
+        }
+        .animation(.spring(duration: 0.35), value: text)
+    }
+}
+
+extension View {
+    func toast(_ text: Binding<String?>) -> some View { modifier(ToastModifier(text: text)) }
 }
 
 struct ProgressRing: View {
@@ -136,7 +239,7 @@ struct SectionTitle<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.title3.weight(.semibold))
+            Text(title).font(.title2.weight(.semibold)).fontDesign(.serif)
             Spacer()
             trailing
         }
@@ -158,18 +261,21 @@ struct EmptyStateView: View {
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             Image(systemName: symbol)
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.tint)
-                .symbolRenderingMode(.hierarchical)
-            Text(title).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                .font(.system(size: 38, weight: .regular))
+                .foregroundStyle(Brand.accent)
+                .frame(width: 100, height: 100)
+                .background(Brand.accent.opacity(0.12), in: Circle())
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            Text(title).font(.title2.weight(.semibold)).fontDesign(.serif).multilineTextAlignment(.center)
             Text(message).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .padding(.top, 4)
+                    .buttonStyle(GradientButtonStyle())
+                    .padding(.top, 8)
+                    .padding(.horizontal, 24)
             }
         }
         .padding(32)
@@ -207,6 +313,7 @@ struct Chip: View {
         .padding(.vertical, 7)
         .foregroundStyle(isSelected ? Color.white : Color.primary)
         .background(isSelected ? AnyShapeStyle(color) : AnyShapeStyle(Color.card), in: Capsule())
+        .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Color.cardStroke, lineWidth: 1) }
     }
 }
 
@@ -296,6 +403,16 @@ struct OptionalDatePicker: View {
                 .labelsHidden()
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+extension Font {
+    /// Шрифт с засечками для цитат. Строится из UIFont, поэтому общий скруглённый стиль приложения его не заменяет.
+    static func serif(_ style: UIFont.TextStyle, weight: UIFont.Weight = .regular) -> Font {
+        let base = UIFont.preferredFont(forTextStyle: style)
+        let descriptor = base.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        guard let serif = descriptor.withDesign(.serif) else { return Font(base as CTFont) }
+        return Font(UIFont(descriptor: serif, size: base.pointSize) as CTFont)
     }
 }
 

@@ -26,72 +26,38 @@ enum RoadmapSheet: Identifiable {
     }
 }
 
+/// Планы: простой список целей и «Входящие». Направления больше не используются.
 struct RoadmapView: View {
     @Environment(\.modelContext) private var context
-    @Query(sort: \Area.order) private var areas: [Area]
+    @Query(sort: \Goal.order) private var goals: [Goal]
     @Query private var tasks: [TaskItem]
     @State private var sheet: RoadmapSheet?
-    @State private var showArchive = false
 
-    private var active: [Area] { areas.filter { !$0.isArchived } }
-    private var archived: [Area] { areas.filter(\.isArchived) }
     private var inbox: [TaskItem] { tasks.filter { $0.goal == nil && $0.parent == nil } }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if areas.isEmpty && inbox.isEmpty {
-                    EmptyStateView(symbol: "map", title: "Ваша карта пуста",
-                                   message: "Создайте первое направление жизни — например, здоровье, знания или карьеру. Внутри него появятся цели, этапы и задачи.",
-                                   actionTitle: "Создать направление", action: addArea)
-                } else {
-                    list
-                }
-            }
-            .background(Color.screen.ignoresSafeArea())
-            .navigationTitle("Roadmap")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Направление", systemImage: "square.stack.3d.up", action: addArea)
-                        if !active.isEmpty {
-                            Menu("Цель в направлении") {
-                                ForEach(active) { area in
-                                    Button(area.name) { addGoal(to: area) }
-                                }
+        Group {
+            if goals.isEmpty && inbox.isEmpty {
+                EmptyStateView(symbol: "map", title: "Планов пока нет",
+                               message: "Запишите цель или желание и разбейте его на шаги.",
+                               actionTitle: "Добавить цель", action: addGoal)
+            } else {
+                List {
+                    if !inbox.isEmpty {
+                        NavigationLink {
+                            InboxView()
+                        } label: {
+                            HStack(spacing: 12) {
+                                IconBadge(symbol: "tray", color: Brand.accent)
+                                Text("Задачи без цели").font(.headline)
+                                Spacer()
+                                Text("\(inbox.filter { !$0.isDone }.count)").foregroundStyle(.secondary)
                             }
+                            .padding(.vertical, 4)
                         }
-                        Button("Задача во «Входящие»", systemImage: "tray.and.arrow.down", action: addInboxTask)
-                    } label: {
-                        Image(systemName: "plus.circle.fill").font(.title3)
+                        .cardRow()
                     }
-                    .accessibilityLabel("Добавить")
-                }
-            }
-            .sheet(item: $sheet) { $0.view }
-        }
-    }
-
-    private var list: some View {
-        List {
-            if !inbox.isEmpty {
-                NavigationLink {
-                    InboxView()
-                } label: {
-                    HStack(spacing: 12) {
-                        IconBadge(symbol: "tray", color: .gray)
-                        Text("Входящие").font(.headline)
-                        Spacer()
-                        Text("\(inbox.filter { !$0.isDone }.count)").foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .cardRow()
-            }
-
-            ForEach(active) { area in
-                Section {
-                    ForEach(area.goalList) { goal in
+                    ForEach(goals) { goal in
                         NavigationLink {
                             GoalDetailView(goal: goal)
                         } label: {
@@ -103,54 +69,36 @@ struct RoadmapView: View {
                         }
                     }
                     .onMove { from, to in
-                        var list = area.goalList
+                        var list = goals
                         list.move(fromOffsets: from, toOffset: to)
                         for (index, goal) in list.enumerated() { goal.order = index }
                     }
-                    Button {
-                        addGoal(to: area)
-                    } label: {
-                        Label("Новая цель", systemImage: "plus").font(.subheadline.weight(.medium))
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                } header: {
-                    AreaHeader(area: area) { sheet = .area(area) }
                 }
-            }
-
-            if !archived.isEmpty {
-                Section {
-                    DisclosureGroup("Архив (\(archived.count))", isExpanded: $showArchive) {
-                        ForEach(archived) { area in
-                            NavigationLink(area.name) { AreaDetailView(area: area) }
-                        }
-                    }
-                    .cardRow()
-                }
+                .screenBackground()
             }
         }
-        .listStyle(.insetGrouped)
-        .screenBackground()
+        .background { AppBackground() }
+        .navigationTitle("Планы")
+        .toolbar {
+            Menu {
+                Button("Цель", systemImage: "target", action: addGoal)
+                Button("Задача", systemImage: "checkmark.circle") {
+                    let task = TaskItem(title: "", order: DataService.nextOrder(inbox) { $0.order })
+                    context.insert(task)
+                    sheet = .task(task)
+                }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("Добавить")
+        }
+        .sheet(item: $sheet) { $0.view }
     }
 
-    private func addArea() {
-        let area = Area(name: "", colorKey: Palette.keys[areas.count % (Palette.keys.count - 1)],
-                        order: DataService.nextOrder(areas) { $0.order })
-        context.insert(area)
-        sheet = .area(area)
-    }
-
-    private func addGoal(to area: Area) {
-        let goal = Goal(title: "", area: area, order: DataService.nextOrder(area.goalList) { $0.order })
+    private func addGoal() {
+        let goal = Goal(title: "", area: nil, order: DataService.nextOrder(goals) { $0.order })
         context.insert(goal)
         sheet = .goal(goal)
-    }
-
-    private func addInboxTask() {
-        let task = TaskItem(title: "", order: DataService.nextOrder(inbox) { $0.order })
-        context.insert(task)
-        sheet = .task(task)
     }
 }
 
@@ -272,6 +220,7 @@ struct AreaDetailView: View {
             LinksSection(owner: EntityRef(kind: .area, id: area.uid))
             AttachmentsSection(owner: EntityRef(kind: .area, id: area.uid))
         }
+        .screenBackground()
         .navigationTitle(area.name.isEmpty ? "Направление" : area.name)
         .toolbar {
             Button("Изменить") { sheet = .area(area) }
@@ -299,6 +248,7 @@ struct InboxView: View {
                 context.insert(TaskItem(title: title, order: DataService.nextOrder(inbox) { $0.order }))
             }
         }
+        .screenBackground()
         .navigationTitle("Входящие")
         .sheet(item: $sheet) { $0.view }
     }

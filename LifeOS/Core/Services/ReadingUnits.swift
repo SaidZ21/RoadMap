@@ -48,7 +48,9 @@ enum ReadingUnits {
     // MARK: EPUB
 
     /// Главы по оглавлению; если оглавление не задаёт границы — нейтральные «разделы» по spine.
-    static func epub(_ manifest: EPUBManifest) -> [ReadingUnit] {
+    /// `chapters: false` — для PDF в текстовом режиме: там части нарезаны по страницам, а не по главам,
+    /// поэтому единицы называются разделами, даже когда заголовок взят из оглавления.
+    static func epub(_ manifest: EPUBManifest, chapters: Bool = true) -> [ReadingUnit] {
         let spine = manifest.spine
         guard !spine.isEmpty, manifest.sizes.count == spine.count else { return [] }
 
@@ -68,7 +70,7 @@ enum ReadingUnits {
                 let weight = manifest.sizes[start.index...end].reduce(0, +)
                 units.append(ReadingUnit(key: "toc:" + spine[start.index],
                                          title: start.title.isEmpty ? "Раздел \(number + 1)" : start.title,
-                                         source: .epubTOC, start: start.index, end: end, weight: weight))
+                                         source: chapters ? .epubTOC : .epubSpine, start: start.index, end: end, weight: weight))
             }
         } else {
             for (index, path) in spine.enumerated() {
@@ -79,13 +81,15 @@ enum ReadingUnits {
         return units.filter { $0.weight >= minEPUBBytes }
     }
 
-    /// Прогресс внутри единицы EPUB по текущей позиции; nil — позиция вне единицы.
-    static func epubProgress(_ unit: ReadingUnit, sizes: [Int], spineIndex: Int, fraction: Double) -> Double? {
-        guard unit.contains(spineIndex), sizes.indices.contains(unit.start), sizes.indices.contains(unit.end) else { return nil }
+    /// Доля единицы EPUB, прочитанная честно: `fraction` отдаёт долю прочитанного в файле spine
+    /// (абзацы, пробывшие на экране достаточно долго), файлы взвешены по размеру.
+    static func epubProgress(_ unit: ReadingUnit, sizes: [Int], fraction: (Int) -> Double) -> Double {
+        guard unit.start <= unit.end, sizes.indices.contains(unit.start), sizes.indices.contains(unit.end) else { return 0 }
         let total = sizes[unit.start...unit.end].reduce(0, +)
-        guard total > 0 else { return nil }
-        let before = sizes[unit.start..<spineIndex].reduce(0, +)
-        return (Double(before) + Double(sizes[spineIndex]) * min(max(fraction, 0), 1)) / Double(total)
+        guard total > 0 else { return 0 }
+        var read = 0.0
+        for index in unit.start...unit.end { read += Double(sizes[index]) * min(max(fraction(index), 0), 1) }
+        return read / Double(total)
     }
 
     // MARK: PDF
@@ -143,10 +147,10 @@ enum ReadingUnits {
 
     // MARK: Условия завершения
 
-    /// Минимальное время в единице. Это не проверка внимательности, а защита от выдачи билета за пролистывание.
+    /// Минимальное время в единице для PDF в исходном виде — защита от выдачи билета за пролистывание.
+    /// В текстовой читалке время уже учтено честным чтением, отдельного порога нет.
     static func requiredSeconds(_ unit: ReadingUnit) -> Int {
-        let estimate = unit.source.isPDF ? unit.weight * 8 : unit.weight / 400
-        return min(max(estimate, 20), 180)
+        unit.source.isPDF ? min(max(unit.weight * 8, 20), 180) : 0
     }
 
     static func state(progress: Double, seconds: Int, required: Int, completed: Bool) -> ReadingUnitState {

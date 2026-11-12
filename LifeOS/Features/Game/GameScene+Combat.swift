@@ -62,7 +62,8 @@ extension GameScene {
             let spread = (CGFloat(index) - CGFloat(count - 1) / 2) * 0.2
             let direction = aim.rotated(by: spread)
             let isCritical = Double.random(in: 0..<1) < criticalChance
-            let node = SKSpriteNode(texture: GameArt.emoji(stage.weaponEmoji, size: 20))
+            let art = GameArt.sprite(stage.weapon, size: 20)
+            let node = SKSpriteNode(texture: art.texture, size: art.size)
             node.position = playerNode.position
             node.zPosition = -node.position.y + 20
             node.run(.repeatForever(.rotate(byAngle: -.pi * 2, duration: 0.35)))

@@ -145,7 +145,10 @@ enum DataService {
         for highlight in book.highlights ?? [] { cleanup(highlight.uid, c) }
         cleanup(book.uid, c)
         // Незавершённые единицы чтения уходят вместе с книгой; заработанные билеты остаются.
-        for record in GameTicketService.records(bookUID: book.uid, c) where !record.isCompleted { c.delete(record) }
+        if let game = AppStores.evolution?.mainContext {
+            for record in GameTicketService.records(bookUID: book.uid, game) where !record.isCompleted { game.delete(record) }
+            try? game.save()
+        }
         FileStore.remove(book.directory)
         c.delete(book)
     }
@@ -160,10 +163,13 @@ enum DataService {
         for note in all(Note.self, c) { delete(note, c) }
         for link in all(EntityLink.self, c) { c.delete(link) }
         for attachment in all(FileAttachment.self, c) { delete(attachment, c) }
-        for record in all(ReadingUnitRecord.self, c) { c.delete(record) }
-        for run in all(EvolutionRun.self, c) { c.delete(run) }
-        for profile in all(EvolutionProfile.self, c) { c.delete(profile) }
         try? c.save()
+        if let game = AppStores.evolution?.mainContext {
+            for record in all(ReadingUnitRecord.self, game) { game.delete(record) }
+            for run in all(EvolutionRun.self, game) { game.delete(run) }
+            for profile in all(EvolutionProfile.self, game) { game.delete(profile) }
+            try? game.save()
+        }
     }
 
     // MARK: Привычки

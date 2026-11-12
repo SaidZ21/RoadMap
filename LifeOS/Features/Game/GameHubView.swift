@@ -4,12 +4,12 @@ import SwiftData
 /// Хаб Evolution: персонаж, билеты, старт и продолжение экспедиции, лагерь, последние результаты.
 /// Вход в хаб билеты не тратит — билет списывается только при старте нового забега.
 struct GameHubView: View {
-    @Environment(\.modelContext) private var context
+    @Environment(\.modelContext) fileprivate var context
     @Query private var records: [ReadingUnitRecord]
     @Query(sort: \EvolutionRun.startedAt, order: .reverse) private var runs: [EvolutionRun]
     @Query(sort: \EvolutionProfile.createdAt) private var profiles: [EvolutionProfile]
     @AppStorage(GameAudio.settingKey) private var soundOn = true
-    @State private var playing: EvolutionRun?
+    @State fileprivate var playing: EvolutionRun?
 
     private var tickets: Int { records.filter(\.isTicket).count }
     private var activeRun: EvolutionRun? { runs.first(where: \.isActive) }
@@ -32,10 +32,15 @@ struct GameHubView: View {
             .padding(.horizontal)
             .padding(.bottom, 32)
         }
-        .background(Color.screen.ignoresSafeArea())
+        .background { AppBackground() }
         .navigationTitle("Evolution")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { _ = GameProgressService.profile(context) }
+        .onAppear {
+            _ = GameProgressService.profile(context)
+            #if DEBUG
+            startDemoRunIfAsked()
+            #endif
+        }
         .fullScreenCover(item: $playing) { run in
             GameSceneView(run: run)
         }
@@ -45,51 +50,41 @@ struct GameHubView: View {
 
     private func hero(_ profile: EvolutionProfile) -> some View {
         let stage = EvolutionStage.of(profile.evolutionStage)
-        return VStack(spacing: 12) {
-            ZStack {
-                Text("🌴").font(.system(size: 54)).offset(x: -96, y: 6).opacity(0.9)
-                Text("🌿").font(.system(size: 34)).offset(x: 92, y: 30).opacity(0.9)
-                Text("🌋").font(.system(size: 44)).offset(x: 100, y: -22).opacity(0.75)
-                Circle().fill(.white.opacity(0.16)).frame(width: 128, height: 128)
-                Text(stage.emoji).font(.system(size: 84))
-            }
-            .frame(height: 136)
-            .accessibilityHidden(true)
-
-            Text("Wild World").font(.caption.weight(.heavy)).textCase(.uppercase).tracking(2).opacity(0.7)
-            Text(stage.title).font(.title2.weight(.heavy))
+        return VStack(spacing: 10) {
+            Image(stage.image)
+                .resizable().scaledToFit()
+                .frame(height: 132)
+                .accessibilityHidden(true)
+            Text("Wild World").font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Brand.cream.opacity(0.7))
+            Text(stage.title).font(.title2.weight(.semibold)).fontDesign(.serif)
             Text(stage.detail).font(.footnote).multilineTextAlignment(.center).opacity(0.85)
 
             if let next = GameProgressService.nextStage(profile) {
                 VStack(spacing: 6) {
-                    ProgressBar(progress: Double(profile.experience) / Double(max(next.requiredExperience, 1)), color: .yellow)
+                    ProgressBar(progress: Double(profile.experience) / Double(max(next.requiredExperience, 1)),
+                                color: Brand.accent, height: 6)
                     Text("Опыт \(min(profile.experience, next.requiredExperience)) / \(next.requiredExperience) до стадии «\(next.title)»")
                         .font(.caption.monospacedDigit()).opacity(0.85)
                 }
+                .padding(.top, 4)
                 if GameProgressService.canEvolve(profile) {
                     Button {
                         if GameProgressService.evolve(profile, context) { Haptics.success() }
                     } label: {
-                        Label("Эволюционировать: \(next.emoji) \(next.title)", systemImage: "sparkles")
+                        Label("Эволюционировать: \(next.title)", systemImage: "sparkles")
                             .font(.subheadline.weight(.bold))
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
-                    .tint(.yellow)
-                    .foregroundStyle(.black)
+                    .tint(Brand.accent)
                 }
             } else {
                 Text("Опыт: \(profile.experience)").font(.caption.monospacedDigit()).opacity(0.85)
             }
         }
-        .foregroundStyle(.white)
-        .padding(20)
+        .foregroundStyle(Brand.cream)
         .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(colors: [Color(red: 0.07, green: 0.36, blue: 0.2), Color(red: 0.16, green: 0.55, blue: 0.3),
-                                    Color(red: 0.55, green: 0.62, blue: 0.2)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .heroCard()
         .padding(.top, 8)
     }
 
@@ -99,7 +94,7 @@ struct GameHubView: View {
                 Label("Билеты", systemImage: "ticket.fill").font(.headline)
                 Spacer()
                 Text("\(tickets)").font(.title2.weight(.heavy).monospacedDigit())
-                    .foregroundStyle(tickets > 0 ? Color.green : Color.secondary)
+                    .foregroundStyle(tickets > 0 ? Brand.accent : Color.secondary)
             }
             if activeRun != nil {
                 startButton("Продолжить экспедицию", symbol: "play.fill")
@@ -124,7 +119,7 @@ struct GameHubView: View {
             Label(title, systemImage: symbol).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
         }
         .buttonStyle(.borderedProminent)
-        .tint(.green)
+        .tint(Brand.sage)
     }
 
     private var history: some View {
@@ -153,6 +148,46 @@ struct GameHubView: View {
     }
 }
 
+#if DEBUG
+extension GameHubView {
+    /// Только для автоматических скриншотов: `-demoRun YES` выдаёт билет и сразу начинает забег,
+    /// `-demoWave N` ставит контрольную точку на волне N с несколькими улучшениями.
+    fileprivate func startDemoRunIfAsked() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "demoRun"), playing == nil else { return }
+        if GameTicketService.activeRun(context) == nil {
+            let unit = ReadingUnit(key: "demo:" + UUID().uuidString, title: "Демо-глава", source: .epubTOC, start: 0, end: 0, weight: 1)
+            let record = GameTicketService.record(bookUID: UUID(), bookTitle: "Демо", unit: unit, context)
+            GameTicketService.complete(record, context)
+        }
+        guard let run = GameTicketService.startRun(context) else { return }
+        let wave = defaults.integer(forKey: "demoWave")
+        if wave > 0 {
+            var snapshot = RunSnapshot()
+            snapshot.wave = wave - 1
+            snapshot.health = 90
+            snapshot.level = 9
+            snapshot.elapsed = Double(wave - 1) * 38
+            snapshot.upgrades = ["damage": 2, "multishot": 1, "orbit": 2, "aura": 2, "pierce": 1]
+            GameProgressService.saveCheckpoint(snapshot, run: run, context)
+        }
+        playing = run
+    }
+}
+#endif
+
+/// Вход в игру из экранов основной базы: подставляет хранилище игры.
+struct EvolutionEntry: View {
+    var body: some View {
+        if let store = AppStores.evolution {
+            GameHubView().modelContainer(store)
+        } else {
+            EmptyStateView(symbol: "exclamationmark.triangle", title: "Игра недоступна",
+                           message: "Не удалось открыть хранилище игры.")
+        }
+    }
+}
+
 /// Карточка на экране «Сегодня»: билеты, активная экспедиция или подсказка прочитать главу.
 /// Профиль игры она не создаёт.
 struct EvolutionTodayCard: View {
@@ -163,13 +198,13 @@ struct EvolutionTodayCard: View {
         let tickets = records.filter(\.isTicket).count
         let hasActiveRun = runs.contains(where: \.isActive)
         NavigationLink {
-            GameHubView()
+            EvolutionEntry()
         } label: {
             HStack(spacing: 14) {
                 Text("🦖")
                     .font(.system(size: 30))
                     .frame(width: 52, height: 52)
-                    .background(Color.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Brand.sage.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Evolution").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                     Group {
@@ -182,7 +217,7 @@ struct EvolutionTodayCard: View {
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(hasActiveRun || tickets > 0 ? Color.green : Color.secondary)
+                    .foregroundStyle(hasActiveRun || tickets > 0 ? Brand.accent : Color.secondary)
                     .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)

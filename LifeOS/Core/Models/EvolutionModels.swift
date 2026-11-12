@@ -1,7 +1,14 @@
 import Foundation
 import SwiftData
 
-extension SchemaV2 {
+/// Данные игры Evolution и учёт единиц чтения лежат в отдельном хранилище (свой файл базы), как и словарь.
+/// Основная база с книгами и цитатами при этом не меняется и миграции не требует.
+enum EvolutionSchemaV1: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        [ReadingUnitRecord.self, EvolutionProfile.self, EvolutionRun.self]
+    }
+
     /// Единица чтения (глава EPUB, раздел PDF) и одновременно билет на экспедицию:
     /// завершённая запись без `ticketConsumedAt` — свободный билет.
     @Model final class ReadingUnitRecord {
@@ -64,6 +71,25 @@ extension SchemaV2 {
         init(readingUnitUID: UUID) {
             self.readingUnitUID = readingUnitUID
         }
+    }
+}
+
+enum EvolutionMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [EvolutionSchemaV1.self] }
+    static var stages: [MigrationStage] { [] }
+}
+
+typealias ReadingUnitRecord = EvolutionSchemaV1.ReadingUnitRecord
+typealias EvolutionProfile = EvolutionSchemaV1.EvolutionProfile
+typealias EvolutionRun = EvolutionSchemaV1.EvolutionRun
+
+enum EvolutionContainer {
+    static func make(inMemory: Bool = false) throws -> ModelContainer {
+        let schema = Schema(versionedSchema: EvolutionSchemaV1.self)
+        let config = inMemory
+            ? ModelConfiguration("Evolution", schema: schema, isStoredInMemoryOnly: true)
+            : ModelConfiguration("Evolution", schema: schema, url: FileStore.root.appendingPathComponent("Evolution.store"))
+        return try ModelContainer(for: schema, migrationPlan: EvolutionMigrationPlan.self, configurations: [config])
     }
 }
 

@@ -21,12 +21,29 @@ private final class PDFTapHandler: NSObject, UIGestureRecognizerDelegate {
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
+/// PDFView с дополнительными пунктами в системном меню выделенного текста.
+final class ReaderPDFView: PDFView {
+    var onMenuAction: ((String) -> Void)?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.insertChild(ReaderMenu.make { [weak self] in self?.onMenuAction?($0) }, atStartOfMenu: .standardEdit)
+    }
+}
+
+struct PDFSearchHit: Identifiable {
+    let id: Int
+    let page: Int
+    let snippet: String
+    let selection: PDFSelection
+}
+
 /// Управляет PDFView: загрузка документа, позиция, выделение и аннотации-подсветки.
 /// Подсветки хранятся в SwiftData и накладываются на страницы при открытии — исходный файл не меняется.
 @MainActor
 @Observable
 final class PDFReaderController {
-    let pdfView = PDFView()
+    let pdfView = ReaderPDFView()
     private let tapHandler = PDFTapHandler()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored var onTapHighlight: ((UUID) -> Void)?
@@ -42,7 +59,7 @@ final class PDFReaderController {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
-        pdfView.backgroundColor = .secondarySystemBackground
+        pdfView.backgroundColor = UIColor(Color.screen)
         pdfView.pageShadowsEnabled = false
 
         let tap = UITapGestureRecognizer(target: tapHandler, action: #selector(PDFTapHandler.handle(_:)))
@@ -90,7 +107,8 @@ final class PDFReaderController {
     }
 
     func go(to highlight: Highlight) {
-        guard let document = pdfView.document, let page = document.page(at: highlight.pageIndex) else { return }
+        // Выделения, сделанные в режиме «Текст», не привязаны к странице оригинала.
+        guard highlight.pageIndex >= 0, let document = pdfView.document, let page = document.page(at: highlight.pageIndex) else { return }
         if let rect = rects(of: highlight).first(where: { $0.p == highlight.pageIndex }) {
             pdfView.go(to: CGRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), on: page)
         } else {
@@ -107,7 +125,38 @@ final class PDFReaderController {
         pageIndex = document.index(for: page)
     }
 
-    private func selectionChanged() {
+    /// Поиск по тексту книги вне главного потока; не более 200 совпадений.
+    func search(_ text: String) async -> [PDFSearchHit] {
+        guard let document = pdfView.document, text.count >= 2 else { return [] }
+        return await Task.detached(priority: .userInitiated) { () -> [PDFSearchHit] in
+            let found = document.findString(text, withOptions: [.caseInsensitive, .diacriticInsensitive])
+            return found.prefix(200).enumerated().map { index, selection -> PDFSearchHit in
+                let page = selection.pages.first.map { document.index(for: $0) } ?? 0
+                let context = (selection.copy() as? PDFSelection) ?? selection
+                context.extend(atStart: 30)
+                context.extend(atEnd: 60)
+                let snippet = (context.string ?? "").replacingOccurrences(of: "\n", with: " ")
+                return PDFSearchHit(id: index, page: page, snippet: snippet, selection: selection)
+            }
+        }.value
+    }
+
+    func show(_ hit: PDFSearchHit) {
+        pdfView.go(to: hit.selection)
+        pdfView.setCurrentSelection(hit.selection, animate: true)
+        selectionChanged()
+    }
+
+    #if DEBUG
+    /// Программное выделение для автоматических скриншотов.
+    func demoSelect() {
+        guard let page = pdfView.currentPage, let selection = page.selection(for: NSRange(location: 0, length: 80)) else { return }
+        pdfView.setCurrentSelection(selection, animate: false)
+        selectionChanged()
+    }
+    #endif
+
+    func selectionChanged() {
         selectedText = pdfView.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
@@ -205,6 +254,9 @@ struct PDFReaderView: View {
     @State private var editing: Highlight?
     @State private var sliderValue = 0.0
     @State private var isScrubbing = false
+    @State private var showSearch = false
+    @State private var toast: String?
+    @AppStorage("readerHintSeen") private var hintSeen = false
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.pageIndex == controller.pageIndex }
@@ -212,7 +264,7 @@ struct PDFReaderView: View {
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground).ignoresSafeArea()
+            Color.screen.ignoresSafeArea()
             if controller.failed {
                 EmptyStateView(symbol: "exclamationmark.triangle", title: "Не удалось открыть PDF", message: "Файл повреждён или не поддерживается.")
             } else {
@@ -223,10 +275,12 @@ struct PDFReaderView: View {
         .navigationTitle(book.title)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if controller.isLoaded, !hasOutlineUnits {
+                if controller.isLoaded, !hasOutlineUnits, AppStores.evolution != nil {
                     Button { showUnits = true } label: { Image(systemName: "ticket") }
                         .accessibilityLabel("Разделы чтения для билетов")
                 }
+                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Поиск по книге")
                 Button(action: toggleBookmark) {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
                 }
@@ -246,12 +300,16 @@ struct PDFReaderView: View {
                              })
             } else if controller.isLoaded {
                 VStack(spacing: 0) {
+                    if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
                     ReadingUnitBar(tracker: tracker)
                     pageBar
                 }
             }
         }
-        .animation(.spring(duration: 0.3), value: controller.selectedText.isEmpty)
+        .toast($toast)
+        .sheet(isPresented: $showSearch) {
+            PDFSearchSheet(controller: controller)
+        }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             if scenePhase == .active, controller.isLoaded { tracker.tick() }
         }
@@ -263,6 +321,7 @@ struct PDFReaderView: View {
         .onChange(of: controller.isLoaded) { _, loaded in
             if loaded { setupUnits() }
         }
+        .animation(.spring(duration: 0.3), value: controller.selectedText.isEmpty)
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
                         toc: controller.outline.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
@@ -283,7 +342,7 @@ struct PDFReaderView: View {
         }
         .onAppear(perform: start)
         .onDisappear {
-            tracker.flush()
+            tracker.close()
             controller.teardown()
         }
         .onChange(of: controller.pageIndex) { _, index in
@@ -318,6 +377,25 @@ struct PDFReaderView: View {
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }
+        controller.pdfView.onMenuAction = { action in
+            switch action {
+            case "favorite": makeHighlight(color: "yellow", favorite: true)
+            case "comment": makeHighlight(color: "yellow", edit: true)
+            default: makeHighlight(color: "yellow")
+            }
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoSelect") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                controller.demoSelect()
+                if UserDefaults.standard.bool(forKey: "demoFavorite") {
+                    try? await Task.sleep(for: .seconds(1))
+                    makeHighlight(color: "yellow", favorite: true)
+                }
+            }
+        }
+        #endif
         var page = book.pdfPage
         var jump: Highlight?
         switch target {
@@ -339,12 +417,13 @@ struct PDFReaderView: View {
     private func setupUnits() {
         let outline = ReadingUnits.pdfOutline(controller.outline, pageCount: controller.pageCount)
         hasOutlineUnits = !outline.isEmpty
-        tracker.configure(book: book, units: outline.isEmpty ? customUnits() : outline, context: context)
+        tracker.configure(book: book, units: outline.isEmpty ? customUnits() : outline)
         tracker.movePDF(page: controller.pageIndex)
     }
 
     private func customUnits() -> [ReadingUnit] {
-        GameTicketService.records(bookUID: book.uid, context)
+        guard let game = AppStores.evolution?.mainContext else { return [] }
+        return GameTicketService.records(bookUID: book.uid, game)
             .filter { $0.source == .pdfCustom && !$0.isDeleted }
             .map(\.unit)
     }
@@ -359,6 +438,7 @@ struct PDFReaderView: View {
             bookmark.pageIndex = controller.pageIndex
             context.insert(bookmark)
         }
+        try? context.save()
         Haptics.tap()
     }
 
@@ -372,7 +452,62 @@ struct PDFReaderView: View {
         context.insert(highlight)
         controller.addAnnotations(for: highlight)
         controller.clearSelection()
-        if favorite { Haptics.success() } else { Haptics.tap() }
+        try? context.save()
+        hintSeen = true
+        if favorite {
+            Haptics.success()
+            toast = "Цитата сохранена в избранное"
+        } else {
+            Haptics.tap()
+        }
         if edit { editing = highlight }
+    }
+}
+
+struct PDFSearchSheet: View {
+    let controller: PDFReaderController
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var hits: [PDFSearchHit] = []
+    @State private var isSearching = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if isSearching {
+                    HStack { ProgressView(); Text("Поиск…").foregroundStyle(.secondary) }
+                } else if hits.isEmpty, query.count >= 2 {
+                    Text("Ничего не найдено").foregroundStyle(.secondary)
+                }
+                ForEach(hits) { hit in
+                    Button {
+                        dismiss()
+                        controller.show(hit)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(hit.snippet).font(.subheadline).lineLimit(3).multilineTextAlignment(.leading)
+                            Text("Страница \(hit.page + 1)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Слово или фраза")
+            .navigationTitle("Поиск по книге")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
+            }
+            .task(id: query) {
+                guard query.count >= 2 else { hits = []; return }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                isSearching = true
+                let found = await controller.search(query)
+                guard !Task.isCancelled else { return }
+                hits = found
+                isSearching = false
+            }
+        }
     }
 }

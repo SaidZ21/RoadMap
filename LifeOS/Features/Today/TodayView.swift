@@ -22,8 +22,13 @@ struct TodayView: View {
     @Query private var stages: [Stage]
     @Query(sort: \Habit.order) private var allHabits: [Habit]
     @Query private var books: [Book]
+    @Query private var sessions: [ReadingSession]
+    @Query(filter: #Predicate<Highlight> { $0.isFavorite }, sort: \Highlight.createdAt) private var quotes: [Highlight]
     @State private var sheet: Sheet?
     @State private var reading: ReaderRequest?
+    @Query(filter: #Predicate<Note> { $0.isFavorite }, sort: \Note.createdAt) private var favoriteNotes: [Note]
+    @State private var quoteDetail: Highlight?
+    @State private var shuffle = 0
     @State private var now = Date()
 
     private var today: Date { now.startOfDay }
@@ -66,27 +71,39 @@ struct TodayView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    header
-                    quickActions
-
-                    if isEmptySystem {
-                        welcome
-                    } else {
-                        if !allDay.isEmpty || !schedule.isEmpty { scheduleSection }
-                        tasksSection
-                        if !habits.isEmpty { habitsSection }
-                        if let book = currentBook {
-                            ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
-                        }
-                        if !books.isEmpty { EvolutionTodayCard() }
-                        if !goals.filter({ $0.status == .active }).isEmpty { goalsSection }
-                        if !upcoming.isEmpty { upcomingSection }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                            .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text(greeting).font(.largeTitle.weight(.semibold)).fontDesign(.serif)
                     }
+                    .padding(.top, 8)
+
+                    NavigationLink {
+                        RouteView()
+                    } label: {
+                        CharacterCard(sessions: sessions)
+                    }
+                    .buttonStyle(.plain)
+
+                    if let book = currentBook {
+                        ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                    }
+                    if !books.isEmpty { ReadingGoalCard(sessions: sessions) }
+                    if !books.isEmpty, let game = AppStores.evolution {
+                        EvolutionTodayCard().modelContainer(game)
+                    }
+                    if let words = AppStores.words {
+                        WordsDueCard().modelContainer(words)
+                    }
+                    if !dailyPicks.isEmpty { dailySection }
+                    quickActions
+                    if !todayTasks.isEmpty { tasksSection }
+                    if books.isEmpty && dailyPicks.isEmpty { welcome }
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 32)
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sheet) { sheet in
                 NavigationStack {
@@ -99,6 +116,14 @@ struct TodayView: View {
                 }
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+            .sheet(item: $quoteDetail) { quote in
+                QuoteDetailView(highlight: quote) {
+                    guard let book = quote.book else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        reading = ReaderRequest(book: book, target: .highlight(quote))
+                    }
+                }
+            }
             .onAppear { now = Date() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in now = Date() }
         }
@@ -106,30 +131,95 @@ struct TodayView: View {
 
     // MARK: Секции
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(greeting).font(.largeTitle.weight(.bold))
-                if totalCount > 0 {
-                    Text(doneCount == totalCount ? "Всё на сегодня выполнено" : "Выполнено \(doneCount) из \(totalCount)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if totalCount > 0 {
-                ZStack {
-                    ProgressRing(progress: Double(doneCount) / Double(totalCount), color: .accentColor, lineWidth: 8)
-                    Text("\(Int((Double(doneCount) / Double(totalCount) * 100).rounded()))%")
-                        .font(.footnote.weight(.bold).monospacedDigit())
-                }
-                .frame(width: 64, height: 64)
+    private enum Pick: Identifiable {
+        case quote(Highlight)
+        case note(Note)
+        var id: UUID {
+            switch self {
+            case .quote(let h): h.uid
+            case .note(let n): n.uid
             }
         }
-        .padding(.top, 12)
+    }
+
+    /// Случайная подборка из избранного: цитаты из книг и собственные мысли.
+    /// Набор зависит от даты, поэтому в течение дня он один и тот же, а назавтра — новый.
+    /// Кнопка «Другие» перемешивает подборку заново.
+    private var dailyPicks: [Pick] {
+        var pool: [Pick] = quotes.map(Pick.quote) + favoriteNotes.filter { !$0.isEmpty }.map(Pick.note)
+        guard !pool.isEmpty else { return [] }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
+        var state = UInt64(truncatingIfNeeded: day) &* 6364136223846793005 &+ UInt64(shuffle) &* 1442695040888963407 &+ 1
+        var result: [Pick] = []
+        while !pool.isEmpty, result.count < 3 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            result.append(pool.remove(at: Int((state >> 33) % UInt64(pool.count))))
+        }
+        return result
+    }
+
+    private var dailySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Из избранного") {
+                if quotes.count + favoriteNotes.count > 3 {
+                    Button {
+                        withAnimation { shuffle += 1 }
+                        Haptics.tap()
+                    } label: {
+                        Label("Другие", systemImage: "shuffle").font(.subheadline.weight(.medium))
+                    }
+                }
+            }
+            ForEach(dailyPicks) { pick in
+                switch pick {
+                case .quote(let quote):
+                    Button { quoteDetail = quote } label: { QuoteCard(highlight: quote, lineLimit: 6) }
+                        .buttonStyle(.plain)
+                case .note(let note):
+                    Button { sheet = .note(note) } label: { ThoughtCard(note: note) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.8))
+                Text(greeting).font(.title.weight(.semibold)).fontDesign(.serif).foregroundStyle(Brand.cream)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text(summaryText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            Spacer(minLength: 0)
+            if totalCount > 0 {
+                ZStack {
+                    Circle().stroke(.white.opacity(0.25), lineWidth: 9)
+                    Circle()
+                        .trim(from: 0, to: max(0.001, Double(doneCount) / Double(totalCount)))
+                        .stroke(Brand.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.spring(duration: 0.6), value: doneCount)
+                    Text("\(Int((Double(doneCount) / Double(totalCount) * 100).rounded()))%")
+                        .font(.headline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 76, height: 76)
+                .accessibilityLabel("Выполнено \(doneCount) из \(totalCount)")
+            }
+        }
+        .heroCard(padding: 22)
+        .padding(.top, 8)
+    }
+
+    private var summaryText: String {
+        if totalCount == 0 { return "Ваш день пока свободен" }
+        if doneCount == totalCount { return "Всё на сегодня выполнено" }
+        return "Выполнено \(doneCount) из \(totalCount)"
     }
 
     private var greeting: String {
@@ -142,65 +232,49 @@ struct TodayView: View {
     }
 
     private var quickActions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                quickButton("Задача", "checkmark.circle", .blue) {
-                    let task = TaskItem(title: "")
-                    task.scheduledAt = today
-                    context.insert(task)
-                    sheet = .task(task)
-                }
-                quickButton("Событие", "calendar.badge.plus", .red) {
-                    let cal = Calendar.current
-                    let hour = min(cal.component(.hour, from: Date()) + 1, 23)
-                    let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today
-                    let event = Event(title: "", start: start, end: start.addingTimeInterval(3600))
-                    context.insert(event)
-                    sheet = .event(event, nil)
-                }
-                quickButton("Заметка", "square.and.pencil", .orange) {
-                    let note = Note(kind: .note)
-                    context.insert(note)
-                    sheet = .note(note)
-                }
-                quickButton("Мысль", "lightbulb", .yellow) {
-                    let note = Note(kind: .thought)
-                    note.isFavorite = true
-                    context.insert(note)
-                    sheet = .note(note)
-                }
-                quickButton("Привычка", "repeat", .green) {
-                    let habit = Habit(name: "", order: DataService.nextOrder(allHabits) { $0.order })
-                    context.insert(habit)
-                    sheet = .habit(habit)
-                }
+        HStack(spacing: 10) {
+            quickButton("Задача", "checkmark.circle") {
+                let task = TaskItem(title: "")
+                task.scheduledAt = today
+                context.insert(task)
+                sheet = .task(task)
+            }
+            quickButton("Заметка", "square.and.pencil") {
+                let note = Note(kind: .note)
+                context.insert(note)
+                sheet = .note(note)
+            }
+            quickButton("Мысль", "lightbulb") {
+                let note = Note(kind: .thought)
+                note.isFavorite = true
+                context.insert(note)
+                sheet = .note(note)
             }
         }
     }
 
-    private func quickButton(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    /// Единый стиль быстрых действий: спокойная плитка с акцентным значком.
+    private func quickButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).foregroundStyle(color)
-                Text(title).foregroundStyle(Color.primary)
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(Brand.accent)
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.card, in: Capsule())
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1) }
         }
         .buttonStyle(.plain)
     }
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Ваша система пока пуста").font(.title3.weight(.semibold))
-            Text("Здесь нет ничего предустановленного — вы строите её сами. С чего можно начать:")
-                .font(.subheadline).foregroundStyle(.secondary)
-            welcomeRow("map", "Создайте направление и первую цель во вкладке Roadmap")
-            welcomeRow("repeat", "Добавьте привычку, которую хотите выполнять регулярно")
-            welcomeRow("calendar", "Запланируйте событие или задачу на сегодня")
-            welcomeRow("books.vertical", "Импортируйте книгу в формате EPUB или PDF")
+            Text("С чего начать").font(.title3.weight(.semibold)).fontDesign(.serif)
+            welcomeRow("books.vertical", "Импортируйте книгу в формате EPUB или PDF во вкладке «Библиотека»")
+            welcomeRow("star", "Выделяйте в книге важное и сохраняйте цитаты в избранное")
+            welcomeRow("character.book.closed", "Добавляйте китайские слова во вкладке «Слова» и повторяйте их")
+            welcomeRow("figure.walk", "Честное чтение и повторение слов двигают персонажа по маршруту")
         }
         .card(padding: 20)
     }
@@ -214,7 +288,13 @@ struct TodayView: View {
 
     private var scheduleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Расписание")
+            SectionTitle("Расписание") {
+                NavigationLink {
+                    CalendarView()
+                } label: {
+                    Label("Календарь", systemImage: "calendar").font(.subheadline.weight(.medium))
+                }
+            }
             VStack(spacing: 12) {
                 ForEach(allDay + schedule) { item in
                     AgendaRow(item: item) { open(item) }
@@ -338,5 +418,66 @@ struct HabitTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(habit.name)
         .accessibilityValue(done ? "выполнено" : "не выполнено")
+    }
+}
+
+/// Карточка собственной мысли или идеи в подборке дня.
+struct ThoughtCard: View {
+    let note: Note
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(note.kind.title, systemImage: note.kind.symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Brand.accent)
+            if !note.title.isEmpty {
+                Text(note.title).font(.headline).multilineTextAlignment(.leading)
+            }
+            if !note.body.isEmpty {
+                Text(note.body)
+                    .font(.title3)
+                    .fontDesign(.serif)
+                    .lineSpacing(5)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .foregroundStyle(Color.primary)
+        .card(padding: 18, radius: 22)
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Сколько слов ждёт повторения; открывает тренировку. Работает в окружении хранилища слов.
+struct WordsDueCard: View {
+    @Query private var cards: [WordCard]
+    @State private var training = false
+
+    var body: some View {
+        let due = cards.filter { $0.isDue && !$0.isLearned && !$0.isBlank }
+        if !cards.isEmpty {
+            Button { training = true } label: {
+                HStack(spacing: 14) {
+                    Text("字").font(.system(size: 26, weight: .semibold)).foregroundStyle(Brand.accent)
+                        .frame(width: 56, height: 56)
+                        .background(Brand.accent.opacity(0.12), in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Слова").font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                        Text(due.isEmpty ? "Всё повторено" : "К повторению: \(due.count)")
+                            .font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    }
+                    Spacer()
+                    if Game.reviewsToday > 0 {
+                        Text("сегодня \(Game.reviewsToday)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .card()
+            }
+            .buttonStyle(.plain)
+            .fullScreenCover(isPresented: $training) {
+                TrainingView(mode: .flip, cards: Array((due.isEmpty ? cards.filter { !$0.isBlank } : due).shuffled().prefix(20)))
+            }
+        }
     }
 }
