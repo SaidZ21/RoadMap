@@ -75,6 +75,15 @@ final class TicketTests: XCTestCase {
         XCTAssertEqual(GameTicketService.startRun(context)?.uid, run.uid)
     }
 
+    func testTrialTicketsAreGrantedOnce() {
+        GameTicketService.grantTrialTickets(context)
+        GameTicketService.grantTrialTickets(context)
+        XCTAssertEqual(GameTicketService.tickets(context).count, GameTicketService.trialTickets)
+        XCTAssertNotNil(GameTicketService.startRun(context))
+        GameTicketService.grantTrialTickets(context)
+        XCTAssertEqual(GameTicketService.tickets(context).count, GameTicketService.trialTickets - 1)
+    }
+
     func testCampUpgradeSpendsResources() {
         let profile = GameProgressService.profile(context)
         XCTAssertFalse(GameProgressService.upgrade(.fire, profile, context))

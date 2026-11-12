@@ -90,7 +90,7 @@ private struct GamePlayView: View {
                 Text("Продолжить").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.green)
+            .tint(Brand.sage)
             Button { dismiss() } label: {
                 Text("Выйти в лагерь").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
