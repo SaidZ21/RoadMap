@@ -435,6 +435,9 @@ struct EPUBReaderView: View {
         .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
         .onChange(of: controller.spineIndex) { _, _ in savePosition() }
+        .onChange(of: controller.isLoading) { _, loading in
+            if !loading { savePosition() }
+        }
     }
 
     private var chapterBar: some View {
