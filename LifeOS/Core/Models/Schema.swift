@@ -18,7 +18,8 @@ enum SchemaV1: VersionedSchema {
 enum SchemaV2: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
     static var models: [any PersistentModel.Type] {
-        SchemaV1.models + [ReadingUnitRecord.self, EvolutionProfile.self, EvolutionRun.self]
+        let added: [any PersistentModel.Type] = [ReadingUnitRecord.self, EvolutionProfile.self, EvolutionRun.self]
+        return SchemaV1.models + added
     }
 }
 

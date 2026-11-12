@@ -102,8 +102,16 @@ struct ReadingUnitBar: View {
         Group {
             if let unit = tracker.current, let state = tracker.state {
                 switch state {
-                case .reading:
-                    EmptyView()
+                case .reading(let progress):
+                    // Подсказка появляется, когда единица начата: так видно, за что будет билет.
+                    if progress > 0 {
+                        Text("До билета: «\(unit.title)» — \(Int((progress * 100).rounded()))%")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 16)
+                    }
                 case .needTime(let secondsLeft):
                     Label("До билета осталось \(secondsLeft) с чтения", systemImage: "hourglass")
                         .font(.caption)
