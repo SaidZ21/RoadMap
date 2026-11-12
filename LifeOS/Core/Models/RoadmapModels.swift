@@ -118,7 +118,7 @@ extension Goal {
     /// Задачи верхнего уровня (без подзадач).
     var topTasks: [TaskItem] { (tasks ?? []).filter { $0.parent == nil && !$0.isDeleted } }
     var looseTasks: [TaskItem] { topTasks.filter { $0.stage == nil }.sorted { $0.order < $1.order } }
-    var colorKey: String { area?.colorKey ?? "gray" }
+    var colorKey: String { area?.colorKey ?? "brown" }
 
     var progress: Double {
         let list = topTasks

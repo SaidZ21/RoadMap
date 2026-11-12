@@ -18,8 +18,8 @@ struct SeededGenerator: RandomNumberGenerator {
     }
 }
 
-/// Графика игры создаётся на устройстве: персонажи — системные эмодзи, отрисованные в текстуры,
-/// земля, свечение и тени — процедурные. Файлов изображений в приложении нет.
+/// Графика игры: персонаж — спрайты стадий эволюции из каталога ресурсов, противники и окружение —
+/// системные эмодзи, отрисованные в текстуры, земля, свечение и тени — процедурные.
 @MainActor
 enum GameArt {
     private static var cache: [String: SKTexture] = [:]
@@ -48,6 +48,18 @@ enum GameArt {
                 string.draw(at: .zero, withAttributes: attributes)
             }
         }
+    }
+
+    /// Спрайт по имени картинки из каталога ресурсов; если такой картинки нет, имя рисуется как эмодзи.
+    /// Возвращает текстуру и размер узла со стороной `size` по большей стороне.
+    static func sprite(_ name: String, size: CGFloat) -> (texture: SKTexture, size: CGSize) {
+        guard let image = UIImage(named: name) else {
+            let texture = emoji(name, size: size)
+            return (texture, texture.size())
+        }
+        let texture = cached("image|\(name)") { SKTexture(image: image) }
+        let scale = size / max(image.size.width, image.size.height, 1)
+        return (texture, CGSize(width: image.size.width * scale, height: image.size.height * scale))
     }
 
     /// Мягкое круглое свечение: плотное в центре, прозрачное по краю.

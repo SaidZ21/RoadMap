@@ -1,0 +1,198 @@
+name: iOS build
+
+on:
+  push:
+    paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', 'Config/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLE_ID: app.lifeos.personal.r4m2
+
+jobs:
+  # Быстрая проверка, что Actions вообще запускает задания (Linux-минуты расходуются в 10 раз медленнее).
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Actions is running jobs"
+
+  build:
+    runs-on: macos-15  # macos-26: задания зависали в очереди без свободных раннеров
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for simulator (Debug)
+        run: |
+          xcodebuild -version
+          status=0
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphonesimulator -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || status=$?
+          echo "=== ERRORS (unique) ==="
+          grep -E "error:" build.log | sed "s|$PWD/||" | sort -u | head -200 || true
+          if [ "$status" -ne 0 ] && ! grep -q "error:" build.log; then tail -60 build.log; fi
+          echo "=== Swift warnings ==="
+          grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sed "s|$PWD/||" | sort -u | head -60 || true
+          echo "=== xcodebuild exit status: $status ==="
+          exit $status
+
+      - name: Build unsigned IPA (Release, for Sideloadly / AltStore)
+        run: |
+          status=0
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphoneos -configuration Release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > release.log 2>&1 || status=$?
+          grep -E "error:" release.log | sed "s|$PWD/||" | sort -u | head -100 || true
+          if [ "$status" -ne 0 ]; then tail -40 release.log; exit $status; fi
+          mkdir -p dist/Payload
+          cp -R build/Release-iphoneos/LifeOS.app dist/Payload/
+          (cd dist && zip -qry LifeOS.ipa Payload && rm -rf Payload)
+          (cd build/Debug-iphonesimulator && zip -qry ../../dist/LifeOS-simulator.zip LifeOS.app)
+          ls -la dist
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-ipa
+          path: dist/LifeOS.ipa
+          retention-days: 30
+
+      - name: Upload simulator app (for Appetize)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-simulator-app
+          path: dist/LifeOS-simulator.zip
+          retention-days: 30
+
+      - name: Run in simulator and take screenshots
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']))")
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
+            --cellularMode active --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/LifeOS.app
+
+          running() { xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE_ID"; }
+          crash_report() {
+            echo "=== APP IS NOT RUNNING (crashed) ==="
+            for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 8000 "$f"; done
+            xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "LifeOS"' --style compact | tail -60 || true
+            exit 1
+          }
+          mkdir -p docs/screenshots
+          rm -f docs/screenshots/*.png
+          shot() {
+            xcrun simctl io "$UDID" screenshot "docs/screenshots/$1.png" > /dev/null
+            sips -Z 1100 "docs/screenshots/$1.png" > /dev/null
+          }
+          cpu() {
+            PID=$(pgrep -f "LifeOS.app/LifeOS" | head -1)
+            echo "=== CPU idle, $1: $(top -l 3 -s 2 -pid "$PID" -stats cpu | tail -1 | tr -d ' ')% ==="
+          }
+          launch() {
+            xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" \
+              -AppleLanguages "(ru)" -AppleLocale ru_RU "$@" > /dev/null
+            sleep 5
+            running || crash_report
+          }
+
+          # 1. Первый запуск: приложение должно быть пустым и не падать
+          xcrun simctl launch "$UDID" "$BUNDLE_ID" -AppleLanguages "(ru)" -AppleLocale ru_RU > /dev/null
+          sleep 12
+          running || crash_report
+          shot 00-first-launch
+          # Стартовая библиотека: 26 встроенных книг добавляются при первом запуске
+          sleep 25
+          launch -startTab 1; sleep 3; shot 00a-library-starter-books
+          launch -startTab 1 -startBook epub; sleep 8; shot 00b-reader-starter-book
+
+          # 2. Демо-данные (только Debug-сборка, только по аргументу)
+          launch -seedDemo YES
+          sleep 10
+          running || crash_report
+
+          launch -startTab 0; shot 01-today; cpu today
+          launch -startTab 1; shot 02-library
+          launch -startTab 2; shot 03-words
+          launch -startTab 4 -startScreen route; shot 04-route
+          launch -startTab 4 -startScreen plans; shot 05-plans
+          launch -startTab 4; shot 06-more
+
+          # Главная функция: выделение текста в книге и сохранение цитаты в избранное
+          launch -startTab 1 -startBook epub; sleep 12; shot 07-reader-epub-honest-progress; cpu reader-epub
+          launch -startTab 1 -startBook epub -demoSelect YES; sleep 5; shot 08-reader-epub-selection
+          launch -startTab 1 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 09-reader-epub-saved
+          launch -startTab 1 -startBook pdf; sleep 5; shot 10-reader-pdf-text-mode
+          launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 11-reader-green-background
+
+          launch -startTab 1 -demoSearch Чехов; sleep 12; shot 11a-book-search
+          launch -startTab 3; shot 12-favorites
+          launch -startTab 0; shot 13-today-after-reading
+
+          # Игра Evolution: хаб, начало забега и поздняя волна с улучшениями (демо-аргументы есть только в Debug)
+          launch -startTab 4 -startScreen evolution; shot 17-evolution-hub
+          launch -startTab 4 -startScreen evolution -demoRun YES; sleep 6; shot 18-evolution-run-start
+          sleep 14; shot 19-evolution-run-swarm
+          launch -startTab 4 -startScreen evolution -demoRun YES -demoWave 6; sleep 10; shot 20-evolution-run-wave6
+          launch -startTab 4 -startScreen evolution -demoRun YES -demoWave 9; sleep 9; shot 21-evolution-boss
+          launch -startTab 4 -startScreen evolution; shot 22-evolution-hub-active
+          xcrun simctl ui "$UDID" appearance dark
+          launch -startTab 0; shot 14-today-dark
+          launch -startTab 2; shot 15-words-dark
+          launch -startTab 4 -startScreen route; shot 16-route-dark
+          echo "=== APP IS RUNNING, screenshots: ==="
+          ls -la docs/screenshots
+
+      - name: Publish latest build as a release (direct download links)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
+          sleep 3
+          gh release create latest-build dist/LifeOS-simulator.zip dist/LifeOS.ipa \
+            --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
+            --notes "LifeOS-simulator.zip — для appetize.io (запуск в браузере). LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshots
+          if-no-files-found: ignore
+
+      - name: Commit screenshots to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -q -m "Update app screenshots [skip ci]"
+          for i in 1 2 3; do
+            git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep 5
+          done
+          exit 1
+
+      # Последним шагом: xcodegen перезаписывает LifeOS.xcodeproj в рабочей копии раннера.
+      - name: Unit tests (reading units and tickets)
+        continue-on-error: true
+        run: |
+          brew install xcodegen > /dev/null 2>&1
+          xcodegen generate > /dev/null
+          UDID=$(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -1)
+          status=0
+          xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
+          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | sed "s|$PWD/||" | sort -u | tail -80 || true
+          if [ "$status" -ne 0 ] && ! grep -qE "error:|failed" test.log; then tail -40 test.log; fi
+          exit $status

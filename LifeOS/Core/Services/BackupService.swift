@@ -59,21 +59,23 @@ enum BackupService {
         root["links"] = DataService.all(EntityLink.self, c).map {
             ["aKind": $0.aKindRaw, "a": $0.aID.uuidString, "bKind": $0.bKindRaw, "b": $0.bID.uuidString] as [String: Any]
         }
-        root["readingUnits"] = DataService.all(ReadingUnitRecord.self, c).map {
-            ["uid": $0.uid.uuidString, "book": $0.bookUID.uuidString, "bookTitle": $0.bookTitle, "key": $0.unitKey,
-             "title": $0.title, "source": $0.sourceTypeRaw, "start": $0.startIndex, "end": $0.endIndex,
-             "progress": $0.furthestProgress, "seconds": $0.secondsSpent, "completedAt": d($0.completedAt),
-             "ticketConsumedAt": d($0.ticketConsumedAt), "createdAt": d($0.createdAt)] as [String: Any]
-        }
-        root["evolutionProfile"] = DataService.all(EvolutionProfile.self, c).map {
-            ["uid": $0.uid.uuidString, "experience": $0.experience, "resources": $0.resources, "stage": $0.evolutionStage,
-             "camp": $0.campLevels, "createdAt": d($0.createdAt), "updatedAt": d($0.updatedAt)] as [String: Any]
-        }
-        root["evolutionRuns"] = DataService.all(EvolutionRun.self, c).map {
-            ["uid": $0.uid.uuidString, "readingUnit": $0.readingUnitUID.uuidString, "startedAt": d($0.startedAt),
-             "finishedAt": d($0.finishedAt), "duration": $0.durationSeconds, "result": $0.resultRaw, "wave": $0.waveReached,
-             "enemies": $0.enemiesDefeated, "experience": $0.experienceEarned, "resources": $0.resourcesEarned,
-             "checkpoint": text($0.saveStateData)] as [String: Any]
+        if let game = AppStores.evolution?.mainContext {
+            root["readingUnits"] = DataService.all(ReadingUnitRecord.self, game).map {
+                ["uid": $0.uid.uuidString, "book": $0.bookUID.uuidString, "bookTitle": $0.bookTitle, "key": $0.unitKey,
+                 "title": $0.title, "source": $0.sourceTypeRaw, "start": $0.startIndex, "end": $0.endIndex,
+                 "progress": $0.furthestProgress, "seconds": $0.secondsSpent, "completedAt": d($0.completedAt),
+                 "ticketConsumedAt": d($0.ticketConsumedAt), "createdAt": d($0.createdAt)] as [String: Any]
+            }
+            root["evolutionProfile"] = DataService.all(EvolutionProfile.self, game).map {
+                ["uid": $0.uid.uuidString, "experience": $0.experience, "resources": $0.resources, "stage": $0.evolutionStage,
+                 "camp": $0.campLevels, "createdAt": d($0.createdAt), "updatedAt": d($0.updatedAt)] as [String: Any]
+            }
+            root["evolutionRuns"] = DataService.all(EvolutionRun.self, game).map {
+                ["uid": $0.uid.uuidString, "readingUnit": $0.readingUnitUID.uuidString, "startedAt": d($0.startedAt),
+                 "finishedAt": d($0.finishedAt), "duration": $0.durationSeconds, "result": $0.resultRaw, "wave": $0.waveReached,
+                 "enemies": $0.enemiesDefeated, "experience": $0.experienceEarned, "resources": $0.resourcesEarned,
+                 "checkpoint": text($0.saveStateData)] as [String: Any]
+            }
         }
 
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])

@@ -17,23 +17,41 @@ private let epubScript = #"""
   var style = document.createElement('style');
   head.appendChild(style);
 
-  window.lifeosSetTheme = function (dark, scale) {
-    var fg = dark ? '#E8E8ED' : '#1C1C1E';
-    var bg = dark ? '#000000' : '#FFFFFF';
-    var link = dark ? '#6EA8FF' : '#0A60FF';
+  window.lifeosSetTheme = function (bg, fg, link, force, scale) {
     var css = 'html{-webkit-text-size-adjust:' + scale + '% !important;background:' + bg + ' !important;}' +
-      'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 !important;' +
-      'padding:16px 20px 140px 20px !important;line-height:1.6 !important;word-wrap:break-word;' +
-      'overflow-wrap:break-word;max-width:100% !important;width:auto !important;height:auto !important;' +
-      '-webkit-column-count:auto !important;-webkit-user-select:text;}' +
+      'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 auto !important;' +
+      'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
+      'overflow-wrap:break-word;max-width:44em !important;width:auto !important;height:auto !important;' +
+      '-webkit-column-count:auto !important;-webkit-user-select:text;font-family:ui-serif,"New York",Georgia,serif;}' +
+      'p{text-indent:1.6em !important;margin-top:0 !important;margin-bottom:0.35em !important;}' +
+      'h1+p,h2+p,h3+p,h4+p,blockquote p,li p,td p{text-indent:0 !important;}' +
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
       'a{color:' + link + ' !important;}' +
+      '::selection{background:rgba(181,89,60,0.28);}' +
       '.lifeos-hl{border-radius:3px;cursor:pointer;}';
-    if (dark) {
+    if (force) {
       css += 'body *:not(.lifeos-hl):not(a){color:' + fg + ' !important;background-color:transparent !important;}';
     }
     style.textContent = css;
+  };
+
+  // Только для автоматических скриншотов: выделяет начало первого длинного абзаца.
+  window.lifeosDemoSelect = function () {
+    var ps = document.getElementsByTagName('p');
+    for (var i = 0; i < ps.length; i++) {
+      var node = ps[i].firstChild;
+      if (node && node.nodeType === 3 && node.data.length > 70) {
+        var r = document.createRange();
+        r.setStart(node, 0);
+        r.setEnd(node, Math.min(node.data.length, 96));
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        post({ type: 'selection', info: selectionInfo() });
+        return;
+      }
+    }
   };
 
   function maxScroll() { return document.documentElement.scrollHeight - window.innerHeight; }
@@ -42,7 +60,7 @@ private let epubScript = #"""
     return max <= 4 ? 1 : Math.min(1, Math.max(0, window.scrollY / max));
   }
   window.lifeosReport = function () { post({ type: 'scroll', fraction: fraction() }); };
-  window.lifeosScrollTo = function (f) { window.scrollTo(0, Math.max(0, maxScroll()) * f); };
+  window.lifeosScrollTo = function (f) { lastFraction = f; window.scrollTo(0, Math.max(0, maxScroll()) * f); };
   window.lifeosScrollToHighlight = function (id) {
     var el = document.querySelector('[data-hid="' + id + '"]');
     if (el) { el.scrollIntoView({ block: 'center' }); }
@@ -52,8 +70,17 @@ private let epubScript = #"""
     if (el) { el.scrollIntoView(); }
   };
 
+  // При повороте экрана высота страницы меняется: место чтения восстанавливается по доле прокрутки.
+  var lastFraction = 0, resizing = false, resizeTimer = null;
+  window.addEventListener('resize', function () {
+    resizing = true;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { window.lifeosScrollTo(lastFraction); resizing = false; window.lifeosReport(); }, 200);
+  });
+
   var scrollTimer = null;
   window.addEventListener('scroll', function () {
+    if (!resizing) { lastFraction = fraction(); }
     if (scrollTimer) { return; }
     scrollTimer = setTimeout(function () { scrollTimer = null; window.lifeosReport(); }, 250);
   }, { passive: true });
@@ -110,6 +137,66 @@ private let epubScript = #"""
       parent.normalize();
     }
   };
+  // ----- Честное чтение: абзац засчитывается, только если пробыл на экране столько, сколько нужно на его чтение.
+  var blocks = [], blockWords = [], visibleBlocks = {}, readSet = {}, totalWords = 0;
+  var credit = 0, activeSeconds = 0, lastActive = Date.now(), tick = 0, observer = null;
+  function collectBlocks() {
+    var list = document.body.querySelectorAll('p,li,blockquote,h1,h2,h3,h4,h5,h6,pre,dd,dt');
+    blocks = []; blockWords = []; totalWords = 0; visibleBlocks = {};
+    if (observer) { observer.disconnect(); }
+    observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var i = entry.target.lifeosIndex;
+        var enough = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= window.innerHeight * 0.6;
+        if (entry.isIntersecting && enough) { visibleBlocks[i] = true; } else { delete visibleBlocks[i]; }
+      });
+    }, { threshold: [0, 0.3, 0.6, 1] });
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.querySelector('p,li,blockquote')) { continue; }
+      var text = (el.textContent || '').trim();
+      if (!text) { continue; }
+      var w = text.split(/\s+/).length;
+      var cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+      if (cjk > w) { w = Math.ceil(cjk / 1.5); }
+      el.lifeosIndex = blocks.length;
+      blocks.push(el); blockWords.push(Math.max(1, w)); totalWords += Math.max(1, w);
+      observer.observe(el);
+    }
+  }
+  function reportRead() {
+    var read = 0, indexes = [];
+    for (var k in readSet) { indexes.push(Number(k)); read += blockWords[k] || 0; }
+    post({ type: 'read', indexes: indexes, readWords: read, totalWords: totalWords, seconds: activeSeconds });
+    activeSeconds = 0;
+  }
+  window.lifeosSetRead = function (indexes) {
+    collectBlocks();
+    readSet = {};
+    indexes.forEach(function (i) { if (i < blocks.length) { readSet[i] = true; } });
+    reportRead();
+  };
+  ['scroll', 'touchstart', 'touchmove'].forEach(function (name) {
+    window.addEventListener(name, function () { lastActive = Date.now(); }, { passive: true });
+  });
+  setInterval(function () {
+    if (document.hidden || !blocks.length || Date.now() - lastActive > 120000) { return; }
+    activeSeconds += 1;
+    credit += 8; // не быстрее 480 слов в минуту
+    var pending = Object.keys(visibleBlocks).map(Number).filter(function (i) { return !readSet[i]; }).sort(function (a, b) { return a - b; });
+    var changed = false;
+    for (var n = 0; n < pending.length; n++) {
+      var i = pending[n];
+      if (credit < blockWords[i]) { break; }
+      credit -= blockWords[i];
+      readSet[i] = true;
+      changed = true;
+    }
+    if (!pending.length) { credit = 0; }
+    tick += 1;
+    if (changed || tick % 10 === 0) { reportRead(); }
+  }, 1000);
+
   document.addEventListener('click', function (e) {
     var el = e.target;
     while (el && el !== document.body) {
@@ -122,6 +209,138 @@ private let epubScript = #"""
   });
 })();
 """#
+
+/// WKWebView с дополнительными пунктами в системном меню выделенного текста.
+final class ReaderWebView: WKWebView {
+    var onMenuAction: ((String) -> Void)?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.insertChild(ReaderMenu.make { [weak self] in self?.onMenuAction?($0) }, atStartOfMenu: .standardEdit)
+    }
+}
+
+/// Фон страницы при чтении.
+enum ReaderTheme: String, CaseIterable {
+    case auto, light, white, sepia, gray, green, blue, dark, black
+
+    var title: String {
+        switch self {
+        case .auto: "Авто"
+        case .light: "Бумага"
+        case .white: "Белый"
+        case .sepia: "Сепия"
+        case .gray: "Серый"
+        case .green: "Зелёный"
+        case .blue: "Голубой"
+        case .dark: "Ночь"
+        case .black: "Чёрный"
+        }
+    }
+
+    func resolved(_ scheme: ColorScheme) -> ReaderTheme {
+        self == .auto ? (scheme == .dark ? .dark : .light) : self
+    }
+
+    /// Фон, текст, ссылки (hex).
+    private var colors: (bg: String, fg: String, link: String) {
+        switch self {
+        case .auto, .light: ("#FCF9F3", "#2D2722", "#B5593C")
+        case .white: ("#FFFFFF", "#1C1C1E", "#B5593C")
+        case .sepia: ("#F1E6CC", "#3B2F20", "#9A4A2F")
+        case .gray: ("#E4E2DD", "#2A2927", "#9A4A2F")
+        case .green: ("#DCE8D5", "#23301F", "#7A4A2A")
+        case .blue: ("#DDE7F0", "#1F2A36", "#8A4A30")
+        case .dark: ("#1B1916", "#E9E3D8", "#E0906F")
+        case .black: ("#000000", "#D8D8D8", "#E0906F")
+        }
+    }
+
+    var isDark: Bool { self == .dark || self == .black }
+
+    /// Аргументы для lifeosSetTheme: цвета и нужно ли перекрашивать собственные цвета книги.
+    var scriptArguments: String {
+        let c = colors
+        let force = self != .light && self != .white && self != .auto
+        return "'\(c.bg)', '\(c.fg)', '\(c.link)', \(force)"
+    }
+
+    var background: UIColor {
+        let hex = colors.bg.dropFirst()
+        let value = UInt32(hex, radix: 16) ?? 0xFFFFFF
+        return UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+                       blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// Настройки чтения: цвет фона и размер шрифта.
+struct ReaderSettingsSheet: View {
+    @Binding var themeSetting: String
+    @Binding var fontScale: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Цвет фона").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 14) {
+                        ForEach(ReaderTheme.allCases, id: \.self) { theme in
+                            let selected = themeSetting == theme.rawValue
+                            Button {
+                                themeSetting = theme.rawValue
+                                Haptics.tap()
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        if theme == .auto {
+                                            Circle().fill(LinearGradient(colors: [Color(uiColor: ReaderTheme.light.background), Color(uiColor: ReaderTheme.dark.background)],
+                                                                         startPoint: .leading, endPoint: .trailing))
+                                        } else {
+                                            Circle().fill(Color(uiColor: theme.background))
+                                        }
+                                        Text("Аа").font(.callout.weight(.medium)).fontDesign(.serif)
+                                            .foregroundStyle(theme.isDark ? Color.white : Color.black)
+                                            .opacity(theme == .auto ? 0 : 1)
+                                    }
+                                    .frame(width: 48, height: 48)
+                                    .overlay { Circle().strokeBorder(selected ? Brand.accent : Color.secondary.opacity(0.3), lineWidth: selected ? 3 : 1) }
+                                    Text(theme.title).font(.caption2).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Фон: \(theme.title)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Размер шрифта").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Button { fontScale = max(fontScale - 10, 70) } label: {
+                            Text("А").font(.callout).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        }
+                        .accessibilityLabel("Мельче")
+                        Text("\(fontScale)%").font(.subheadline.monospacedDigit()).frame(width: 56)
+                        Button { fontScale = min(fontScale + 10, 220) } label: {
+                            Text("А").font(.title2).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
+                        .accessibilityLabel("Крупнее")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .navigationTitle("Настройки чтения")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
+            }
+        }
+        .presentationDetents([.height(400), .large])
+    }
+}
 
 struct EPUBSelection: Equatable {
     var start: Int
@@ -170,15 +389,18 @@ private final class EPUBBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
 @MainActor
 @Observable
 final class EPUBReaderController {
-    let webView: WKWebView
+    let webView: ReaderWebView
     private let bridge = EPUBBridge()
     @ObservationIgnored private var manifest = EPUBManifest(spine: [], sizes: [], toc: [])
     @ObservationIgnored private var root = URL(fileURLWithPath: "/")
     @ObservationIgnored private var pending = EPUBPending.fraction(0)
-    @ObservationIgnored private var dark = false
+    @ObservationIgnored private var theme = ReaderTheme.light
     @ObservationIgnored private var fontScale = 100
     @ObservationIgnored var highlightsProvider: ((Int) -> [Highlight])?
     @ObservationIgnored var onTapHighlight: ((UUID) -> Void)?
+    /// Уже прочитанные абзацы главы (для восстановления) и отчёт о новых.
+    @ObservationIgnored var readProvider: ((Int) -> [Int])?
+    @ObservationIgnored var onRead: ((Int, [Int], Int, Int, Int) -> Void)?
 
     var spineIndex = 0
     var fraction = 0.0
@@ -190,7 +412,7 @@ final class EPUBReaderController {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(source: epubScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = ReaderWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
@@ -200,13 +422,24 @@ final class EPUBReaderController {
         bridge.owner = self
     }
 
-    func configure(root: URL, manifest: EPUBManifest, dark: Bool, fontScale: Int) {
+    func configure(root: URL, manifest: EPUBManifest, theme: ReaderTheme, fontScale: Int) {
         self.root = root.resolvingSymlinksInPath()
         self.manifest = manifest
-        self.dark = dark
+        self.theme = theme
         self.fontScale = fontScale
+        applyBackground()
         isConfigured = true
     }
+
+    private func applyBackground() {
+        webView.backgroundColor = theme.background
+        webView.scrollView.backgroundColor = theme.background
+        webView.underPageBackgroundColor = theme.background
+    }
+
+    #if DEBUG
+    func demoSelect() { run("lifeosDemoSelect()") }
+    #endif
 
     func teardown() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "lifeos")
@@ -248,11 +481,12 @@ final class EPUBReaderController {
         }
     }
 
-    func setTheme(dark: Bool, fontScale: Int) {
-        self.dark = dark
+    func setTheme(_ theme: ReaderTheme, fontScale: Int) {
+        self.theme = theme
         self.fontScale = fontScale
+        applyBackground()
         // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
-        run("lifeosSetTheme(\(dark), \(fontScale)); lifeosScrollTo(\(fraction));")
+        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); lifeosScrollTo(\(fraction));")
     }
 
     func apply(_ highlight: Highlight) {
@@ -271,7 +505,7 @@ final class EPUBReaderController {
     // MARK: События из WebView
 
     fileprivate func didFinishLoading() {
-        var script = "lifeosSetTheme(\(dark), \(fontScale));"
+        var script = "lifeosSetTheme(\(theme.scriptArguments), \(fontScale));"
         let highlights = (highlightsProvider?(spineIndex) ?? []).map(Self.payload)
         script += "lifeosApplyAll(\(Self.json(highlights)));"
         switch pending {
@@ -280,6 +514,7 @@ final class EPUBReaderController {
         case .anchor(let name): script += "lifeosScrollToAnchor(\(Self.quote(name)));"
         }
         script += "lifeosReport();"
+        script += "lifeosSetRead(\(Self.json(readProvider?(spineIndex) ?? [])));"
         isLoading = false
         run(script)
     }
@@ -299,6 +534,12 @@ final class EPUBReaderController {
             } else {
                 selection = nil
             }
+        case "read":
+            let indexes = (body["indexes"] as? [NSNumber])?.map(\.intValue) ?? []
+            let read = (body["readWords"] as? NSNumber)?.intValue ?? 0
+            let total = (body["totalWords"] as? NSNumber)?.intValue ?? 0
+            let seconds = (body["seconds"] as? NSNumber)?.intValue ?? 0
+            onRead?(spineIndex, indexes, read, total, seconds)
         case "tap":
             if let id = (body["id"] as? String).flatMap(UUID.init(uuidString:)) { onTapHighlight?(id) }
         default:
@@ -346,18 +587,33 @@ private struct EPUBWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+struct WordPick: Identifiable {
+    let id = UUID()
+    let hanzi: String
+}
+
 struct EPUBReaderView: View {
     @Bindable var book: Book
     let manifest: EPUBManifest
     let target: ReaderTarget?
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("epubFontScale") private var fontScale = 100
+    @AppStorage("epubTheme") private var themeSetting = ReaderTheme.auto.rawValue
+    @AppStorage("readerHintSeen") private var hintSeen = false
+    @State private var toast: String?
+    @State private var showSettings = false
+    @State private var wordToAdd: WordPick?
+    @State private var log = ReadingLog()
+    @State private var honestProgress = 0.0
     @State private var controller = EPUBReaderController()
     @State private var tracker = ReadingUnitTracker()
     @State private var showPanel = false
     @State private var editing: Highlight?
+
+    private var theme: ReaderTheme {
+        (ReaderTheme(rawValue: themeSetting) ?? .auto).resolved(colorScheme)
+    }
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.spineIndex == controller.spineIndex && abs($0.scroll - controller.fraction) < 0.02 }
@@ -365,21 +621,15 @@ struct EPUBReaderView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            Color(uiColor: theme.background).ignoresSafeArea()
             EPUBWebView(webView: controller.webView)
             if controller.isLoading { ProgressView() }
         }
         .navigationTitle(controller.chapterTitle.isEmpty ? book.title : controller.chapterTitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Button("Крупнее", systemImage: "textformat.size.larger") { fontScale = min(fontScale + 10, 220) }
-                    Button("Мельче", systemImage: "textformat.size.smaller") { fontScale = max(fontScale - 10, 70) }
-                    Button("Стандартный размер") { fontScale = 100 }
-                } label: {
-                    Image(systemName: "textformat.size")
-                }
-                .accessibilityLabel("Размер шрифта")
+                Button { showSettings = true } label: { Image(systemName: "textformat.size") }
+                    .accessibilityLabel("Цвет фона и размер шрифта")
                 Button(action: toggleBookmark) {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
                 }
@@ -396,18 +646,26 @@ struct EPUBReaderView: View {
                              onCopy: {
                                  UIPasteboard.general.string = controller.selection?.text
                                  controller.clearSelection()
-                             })
+                             },
+                             onWord: Chinese.containsHanzi(controller.selection?.text ?? "") ? { addWord() } : nil)
             } else {
                 VStack(spacing: 0) {
+                    if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
                     ReadingUnitBar(tracker: tracker)
                     chapterBar
                 }
             }
         }
-        .animation(.spring(duration: 0.3), value: controller.selection != nil)
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            if scenePhase == .active { tracker.tick() }
+        .toast($toast)
+        .sheet(item: $wordToAdd) { pick in
+            if let words = AppStores.words {
+                QuickWordSheet(hanzi: pick.hanzi).modelContainer(words)
+            }
         }
+        .sheet(isPresented: $showSettings) {
+            ReaderSettingsSheet(themeSetting: $themeSetting, fontScale: $fontScale)
+        }
+        .animation(.spring(duration: 0.3), value: controller.selection != nil)
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
                         toc: manifest.toc.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
@@ -428,15 +686,16 @@ struct EPUBReaderView: View {
         }
         .onAppear(perform: start)
         .onDisappear {
-            tracker.flush()
+            savePosition(force: true)
+            tracker.close()
             controller.teardown()
         }
-        .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
-        .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
+        .onChange(of: theme) { _, value in controller.setTheme(value, fontScale: fontScale) }
+        .onChange(of: fontScale) { _, scale in controller.setTheme(theme, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
-        .onChange(of: controller.spineIndex) { _, _ in savePosition() }
-        .onChange(of: controller.isLoading) { _, loading in
-            if !loading { savePosition() }
+        .onChange(of: controller.spineIndex) { _, _ in
+            savePosition()
+            syncUnit()
         }
     }
 
@@ -449,10 +708,10 @@ struct EPUBReaderView: View {
             .accessibilityLabel("Предыдущая глава")
             Spacer()
             VStack(spacing: 4) {
-                Text("Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · \(Int((controller.progress * 100).rounded()))%")
+                Text("Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · прочитано \(Int((honestProgress * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                ProgressBar(progress: controller.progress, height: 3).frame(width: 160)
+                ProgressBar(progress: honestProgress, height: 3).frame(width: 160)
             }
             Spacer()
             Button { controller.open(controller.spineIndex + 1) } label: {
@@ -468,14 +727,40 @@ struct EPUBReaderView: View {
 
     private func start() {
         guard !controller.isConfigured else { return }
-        controller.configure(root: book.contentURL, manifest: manifest, dark: colorScheme == .dark, fontScale: fontScale)
-        tracker.configure(book: book, units: ReadingUnits.epub(manifest), sizes: manifest.sizes, context: context)
+        controller.configure(root: book.contentURL, manifest: manifest, theme: theme, fontScale: fontScale)
         controller.highlightsProvider = { index in
             book.highlightList.filter { $0.pageIndex < 0 && $0.spineIndex == index }
         }
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }
+        log = ReadingLog.load(book.directory)
+        honestProgress = log.progress(manifest)
+        tracker.configure(book: book, units: ReadingUnits.epub(manifest, chapters: book.format == .epub), sizes: manifest.sizes)
+        controller.readProvider = { index in log.chapter(index).read }
+        controller.onRead = { spine, indexes, read, total, seconds in
+            record(spine: spine, indexes: indexes, read: read, total: total, seconds: seconds)
+        }
+        controller.webView.onMenuAction = { action in
+            switch action {
+            case "word": addWord()
+            case "favorite": makeHighlight(color: "yellow", favorite: true)
+            case "comment": makeHighlight(color: "yellow", edit: true)
+            default: makeHighlight(color: "yellow")
+            }
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoSelect") {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                controller.demoSelect()
+                if UserDefaults.standard.bool(forKey: "demoFavorite") {
+                    try? await Task.sleep(for: .seconds(1))
+                    makeHighlight(color: "yellow", favorite: true)
+                }
+            }
+        }
+        #endif
         switch target {
         case .highlight(let highlight):
             controller.open(highlight.spineIndex, then: .highlight(highlight.uid))
@@ -486,12 +771,47 @@ struct EPUBReaderView: View {
         }
     }
 
-    private func savePosition() {
+    /// Позиция пишется в базу не на каждое событие прокрутки, а при заметном сдвиге и при закрытии книги:
+    /// иначе экраны под ридером перерисовываются несколько раз в секунду.
+    private func savePosition(force: Bool = false) {
         guard !controller.isLoading else { return }
+        let moved = book.spineIndex != controller.spineIndex
+            || abs(book.spineScroll - controller.fraction) >= 0.03
+            || (controller.fraction >= 0.999 && book.spineScroll < 0.999)
+        guard force || moved else { return }
         book.spineIndex = controller.spineIndex
         book.spineScroll = controller.fraction
-        book.updateProgress(controller.progress)
-        tracker.moveEPUB(spineIndex: controller.spineIndex, fraction: controller.fraction)
+    }
+
+    /// Отчёт читалки: какие абзацы главы засчитаны как прочитанные и сколько секунд шло активное чтение.
+    /// Единица чтения (глава или раздел), в которой сейчас читатель: её прогресс — честно прочитанная доля.
+    private func syncUnit() {
+        tracker.moveEPUB(spineIndex: controller.spineIndex) { log.chapter($0).fraction }
+    }
+
+    private func record(spine: Int, indexes: [Int], read: Int, total: Int, seconds: Int) {
+        defer { syncUnit() }
+        ReadingTracker.isTracking = true
+        ReadingTracker.activeSeconds += seconds
+        var chapter = log.chapter(spine)
+        guard total > 0, indexes.count != chapter.read.count || chapter.totalWords != total else { return }
+        chapter.read = indexes
+        chapter.readWords = read
+        chapter.totalWords = total
+        log.chapters[String(spine)] = chapter
+        log.save(book.directory)
+        honestProgress = log.progress(manifest)
+        book.updateProgress(honestProgress)
+    }
+
+    private func addWord() {
+        let text = (controller.selection?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 12 else {
+            toast = "Выделите одно слово"
+            return
+        }
+        controller.clearSelection()
+        wordToAdd = WordPick(hanzi: text)
     }
 
     private func toggleBookmark() {
@@ -504,6 +824,7 @@ struct EPUBReaderView: View {
             bookmark.scroll = controller.fraction
             context.insert(bookmark)
         }
+        try? context.save()
         Haptics.tap()
     }
 
@@ -520,7 +841,14 @@ struct EPUBReaderView: View {
         context.insert(highlight)
         controller.apply(highlight)
         controller.clearSelection()
-        if favorite { Haptics.success() } else { Haptics.tap() }
+        try? context.save()
+        hintSeen = true
+        if favorite {
+            Haptics.success()
+            toast = "Цитата сохранена в избранное"
+        } else {
+            Haptics.tap()
+        }
         if edit { editing = highlight }
     }
 }

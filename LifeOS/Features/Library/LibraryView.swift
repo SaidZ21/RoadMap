@@ -6,12 +6,19 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Book.addedAt, order: .reverse) private var books: [Book]
     @Query private var highlights: [Highlight]
+    @Query private var sessions: [ReadingSession]
     @State private var search = ""
     @State private var status: BookStatus?
     @State private var showImporter = false
     @State private var isImporting = false
     @State private var importErrors: [String] = []
     @State private var reading: ReaderRequest?
+    @State private var showFreeSearch = false
+    @State private var quoteDetail: Highlight?
+
+    private var recentQuotes: [Highlight] {
+        Array(highlights.filter(\.isFavorite).sorted { $0.createdAt > $1.createdAt }.prefix(8))
+    }
 
     private var filtered: [Book] {
         books.filter { book in
@@ -44,13 +51,20 @@ struct LibraryView: View {
                     content
                 }
             }
-            .background(Color.screen.ignoresSafeArea())
+            .background { AppBackground() }
             .navigationTitle("Библиотека")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showImporter = true } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                    Button { showImporter = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Импортировать книгу")
                         .disabled(isImporting)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        FreeBooksView()
+                    } label: {
+                        Label("Найти книгу", systemImage: "text.magnifyingglass")
+                    }
                 }
             }
             .overlay {
@@ -75,14 +89,40 @@ struct LibraryView: View {
                 Text(importErrors.joined(separator: "\n"))
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
+            .sheet(item: $quoteDetail) { quote in
+                QuoteDetailView(highlight: quote) {
+                    guard let book = quote.book else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        reading = ReaderRequest(book: book, target: .highlight(quote))
+                    }
+                }
+            }
+            #if DEBUG
+            .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
+            .task {
+                // Для автоматической проверки: `-demoSearch Чехов` сразу открывает поиск с запросом.
+                if UserDefaults.standard.string(forKey: "demoSearch") != nil { showFreeSearch = true }
+            }
+            .task {
+                // Для автоматических скриншотов: `-startBook pdf|epub` сразу открывает книгу.
+                guard let format = UserDefaults.standard.string(forKey: "startBook"),
+                      let book = books.first(where: { $0.formatRaw == format }) else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                reading = ReaderRequest(book: book)
+            }
+            #endif
         }
     }
 
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                if search.isEmpty, status == nil, let book = current {
-                    ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                if search.isEmpty, status == nil {
+                    if let book = current {
+                        ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
+                    }
+                    ReadingGoalCard(sessions: sessions)
+                    if !recentQuotes.isEmpty { quotesCarousel }
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -134,6 +174,31 @@ struct LibraryView: View {
             .padding(.bottom, 24)
         }
         .searchable(text: $search, prompt: "Книги, авторы, выделения")
+    }
+
+    /// Последние сохранённые цитаты — главный результат чтения — прямо в библиотеке.
+    private var quotesCarousel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Мои цитаты") {
+                NavigationLink {
+                    FavoritesView()
+                } label: {
+                    Text("Все").font(.subheadline.weight(.semibold))
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(recentQuotes) { quote in
+                        Button { quoteDetail = quote } label: {
+                            QuoteCard(highlight: quote, lineLimit: 5).frame(width: 290)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollClipDisabled()
+        }
     }
 
     private func importBooks(_ urls: [URL]) {
@@ -190,23 +255,29 @@ struct ContinueReadingCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                CoverView(book: book).frame(width: 64)
+                CoverView(book: book).frame(width: 72)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Продолжить чтение").font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    Text(book.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text("Продолжить чтение").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.8)).textCase(.uppercase)
+                    Text(book.title).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
                     if !book.author.isEmpty {
-                        Text(book.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(book.author).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        ProgressBar(progress: book.progress, height: 4)
-                        Text("\(Int((book.progress * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        ProgressBar(progress: book.progress, color: .white, height: 5)
+                        Text("\(Int((book.progress * 100).rounded()))%").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
                     }
+                    .padding(.top, 2)
                 }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "play.fill")
+                    .font(.headline)
+                    .foregroundStyle(Brand.purple)
+                    .frame(width: 44, height: 44)
+                    .background(.white, in: Circle())
             }
-            .card()
+            .heroCard(padding: 18)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Продолжить чтение: \(book.title)")
     }
 }
 
@@ -267,6 +338,35 @@ struct BookDetailView: View {
                 }
             }
 
+            if let manifest = BookImporter.loadManifest(for: book.directory), manifest.spine.count > 1 {
+                let log = ReadingLog.load(book.directory)
+                Section {
+                    ForEach(Array(manifest.spine.indices), id: \.self) { index in
+                        let fraction = log.chapter(index).fraction
+                        let title = manifest.title(forSpine: index)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(title.isEmpty ? "Раздел \(index + 1)" : title).font(.subheadline).lineLimit(1)
+                                Spacer()
+                                if fraction >= 0.9 {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.sage)
+                                } else if index < book.spineIndex {
+                                    Text("пролистано").font(.caption2).foregroundStyle(.orange)
+                                } else {
+                                    Text("\(Int((fraction * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                            ProgressBar(progress: fraction, color: fraction >= 0.9 ? Brand.sage : Brand.accent, height: 4)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Маршрут книги")
+                } footer: {
+                    Text("Раздел засчитывается, когда его текст действительно был на экране достаточно долго. Пролистанные разделы отмечены отдельно.")
+                }
+            }
+
             if !book.bookmarkList.isEmpty {
                 Section("Закладки") {
                     ForEach(book.bookmarkList) { bookmark in
@@ -320,6 +420,7 @@ struct BookDetailView: View {
                 Button("Удалить книгу", role: .destructive) { confirmDelete = true }
             }
         }
+        .screenBackground()
         .navigationTitle("Книга")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $reading) { ReaderView(request: $0) }

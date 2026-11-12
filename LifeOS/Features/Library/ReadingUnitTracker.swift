@@ -26,8 +26,10 @@ final class ReadingUnitTracker {
                                   completed: record.isCompleted)
     }
 
-    func configure(book: Book, units: [ReadingUnit], sizes: [Int] = [], context: ModelContext) {
-        self.context = context
+    func configure(book: Book, units: [ReadingUnit], sizes: [Int] = []) {
+        // Нет хранилища игры — нет и единиц чтения: читалка работает как раньше.
+        guard let store = AppStores.evolution else { return }
+        self.context = store.mainContext
         self.bookUID = book.uid
         self.bookTitle = book.title
         self.sizes = sizes
@@ -43,11 +45,14 @@ final class ReadingUnitTracker {
         movePDF(page: page)
     }
 
-    func moveEPUB(spineIndex: Int, fraction: Double) {
-        guard enter(units.first { $0.contains(spineIndex) }), let current, let record, !record.isCompleted,
-              let progress = ReadingUnits.epubProgress(current, sizes: sizes, spineIndex: spineIndex, fraction: fraction),
-              progress > record.furthestProgress else { return }
-        record.furthestProgress = progress
+    /// Текстовая читалка: прогресс единицы — честно прочитанная доля её файлов.
+    func moveEPUB(spineIndex: Int, fraction: (Int) -> Double) {
+        guard enter(units.first { $0.contains(spineIndex) }), let current, let record, !record.isCompleted else { return }
+        let progress = ReadingUnits.epubProgress(current, sizes: sizes, fraction: fraction)
+        if progress > record.furthestProgress + 0.004 {
+            record.furthestProgress = progress
+            if progress >= ReadingUnits.completionThreshold { try? context?.save() }
+        }
     }
 
     func movePDF(page: Int) {
@@ -68,6 +73,13 @@ final class ReadingUnitTracker {
         guard pendingSeconds > 0 else { return }
         record?.secondsSpent += pendingSeconds
         pendingSeconds = 0
+        try? context?.save()
+    }
+
+    /// Книга закрывается: записать накопленное.
+    func close() {
+        flush()
+        try? context?.save()
     }
 
     /// Явное подтверждение пользователя: единица завершена, выдан один билет.
@@ -157,7 +169,6 @@ struct PDFUnitsSheet: View {
     let pageCount: Int
     let currentPage: Int
     let onChange: () -> Void
-    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var records: [ReadingUnitRecord] = []
     @State private var title = ""
@@ -191,7 +202,7 @@ struct PDFUnitsSheet: View {
                         .swipeActions {
                             if !record.isCompleted {
                                 Button("Удалить", role: .destructive) {
-                                    context.delete(record)
+                                    context?.delete(record)
                                     reload()
                                     onChange()
                                 }
@@ -228,7 +239,10 @@ struct PDFUnitsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private var context: ModelContext? { AppStores.evolution?.mainContext }
+
     private func reload() {
+        guard let context else { return }
         records = GameTicketService.records(bookUID: book.uid, context).filter { $0.source == .pdfCustom && !$0.isDeleted }
     }
 
@@ -245,7 +259,8 @@ struct PDFUnitsSheet: View {
                                        title: name.isEmpty ? "Стр. \(startPage)–\(endPage)" : name,
                                        source: .pdfCustom, start: start, end: end)
         record.bookTitle = book.title
-        context.insert(record)
+        context?.insert(record)
+        try? context?.save()
         title = ""
         reload()
         startPage = min(endPage + 1, max(pageCount, 1))

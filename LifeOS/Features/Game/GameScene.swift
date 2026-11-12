@@ -167,7 +167,8 @@ final class GameScene: SKScene {
         self.loadout = loadout
         let stage = EvolutionStage.of(loadout.stage)
         self.stage = stage
-        playerBody = SKSpriteNode(texture: GameArt.emoji(stage.emoji, size: 44))
+        let body = GameArt.sprite(stage.image, size: 60)
+        playerBody = SKSpriteNode(texture: body.texture, size: body.size)
         super.init(size: CGSize(width: 390, height: 844))
         scaleMode = .resizeFill
         backgroundColor = UIColor(red: 0.1, green: 0.22, blue: 0.11, alpha: 1)
@@ -346,8 +347,8 @@ final class GameScene: SKScene {
     }
 
     private func buildPlayer() {
-        let shadow = SKSpriteNode(texture: GameArt.shadow(width: 40))
-        shadow.position = CGPoint(x: 0, y: -20)
+        let shadow = SKSpriteNode(texture: GameArt.shadow(width: 44))
+        shadow.position = CGPoint(x: 0, y: -27)
         shadow.zPosition = -1
         playerNode.addChild(shadow)
         playerNode.addChild(playerBody)

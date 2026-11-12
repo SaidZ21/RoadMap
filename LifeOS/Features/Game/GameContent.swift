@@ -121,8 +121,10 @@ enum CampBuilding: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct EvolutionStage {
-    let emoji: String
-    let weaponEmoji: String
+    /// Картинка персонажа из каталога ресурсов (смотрит вправо).
+    let image: String
+    /// Снаряд: имя картинки или эмодзи.
+    let weapon: String
     let title: String
     let detail: String
     /// Опыт профиля, необходимый для перехода на эту стадию.
@@ -133,10 +135,10 @@ struct EvolutionStage {
 
     /// Стадии, реализованные в игре. Следующие (поселенец, мастер, исследователь) появятся с новым контентом.
     static let all: [EvolutionStage] = [
-        EvolutionStage(emoji: "🦍", weaponEmoji: "🪨", title: "Ранний предок",
+        EvolutionStage(image: "evolution_stage_01", weapon: "reward_stone", title: "Ранний предок",
                        detail: "Бросает камни в ближайшего врага.",
                        requiredExperience: 0, damageMultiplier: 1, speedMultiplier: 1, bonusPierce: 0),
-        EvolutionStage(emoji: "🧔", weaponEmoji: "🦴", title: "Первобытный охотник",
+        EvolutionStage(image: "evolution_stage_04", weapon: "🦴", title: "Первобытный охотник",
                        detail: "Костяные дротики: +15% урона, +10% скорости, снаряд пробивает ещё одного врага.",
                        requiredExperience: 800, damageMultiplier: 1.15, speedMultiplier: 1.1, bonusPierce: 1)
     ]

@@ -10,7 +10,7 @@ final class TicketTests: XCTestCase {
     private let unit = ReadingUnit(key: "toc:c1.xhtml", title: "Глава 1", source: .epubTOC, start: 1, end: 1, weight: 20_000)
 
     override func setUp() async throws {
-        container = try AppContainer.make(inMemory: true)
+        container = try EvolutionContainer.make(inMemory: true)
     }
 
     func testReopeningUnitDoesNotDuplicateRecord() {

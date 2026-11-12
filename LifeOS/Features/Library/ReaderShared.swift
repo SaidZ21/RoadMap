@@ -18,18 +18,44 @@ struct ReaderView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var openedAt = Date()
+    /// Для PDF: показывать адаптированный под экран текст (true) или исходные страницы (false).
+    @State private var textMode: Bool
+    @State private var reflow: EPUBManifest?
+    @State private var noTextLayer = false
 
     private var book: Book { request.book }
+    private var modeKey: String { "pdfTextMode-" + book.uid.uuidString }
+
+    init(request: ReaderRequest) {
+        self.request = request
+        var preferText = UserDefaults.standard.object(forKey: "pdfTextMode-" + request.book.uid.uuidString) as? Bool ?? true
+        // Цитата или закладка открываются в том режиме, в котором были созданы.
+        switch request.target {
+        case .highlight(let highlight): preferText = highlight.pageIndex < 0
+        case .bookmark(let bookmark): preferText = bookmark.pageIndex < 0
+        case nil: break
+        }
+        _textMode = State(initialValue: preferText)
+    }
 
     var body: some View {
         NavigationStack {
             Group {
                 switch book.format {
                 case .pdf:
-                    if FileManager.default.fileExists(atPath: book.fileURL.path) {
-                        PDFReaderView(book: book, target: request.target)
-                    } else {
+                    if !FileManager.default.fileExists(atPath: book.fileURL.path) {
                         missing
+                    } else if !textMode {
+                        PDFReaderView(book: book, target: request.target)
+                    } else if let reflow {
+                        EPUBReaderView(book: book, manifest: reflow, target: request.target)
+                    } else {
+                        VStack(spacing: 14) {
+                            ProgressView()
+                            Text("Адаптирую книгу под экран…").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.screen.ignoresSafeArea())
                     }
                 case .epub:
                     if let manifest = BookImporter.loadManifest(for: book.directory), !manifest.spine.isEmpty {
@@ -41,18 +67,44 @@ struct ReaderView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Закрыть книгу")
+                    if book.format == .pdf {
+                        Button {
+                            textMode.toggle()
+                            UserDefaults.standard.set(textMode, forKey: modeKey)
+                        } label: {
+                            Image(systemName: textMode ? "doc.richtext" : "text.alignleft")
+                        }
+                        .accessibilityLabel(textMode ? "Показать исходные страницы PDF" : "Показать текст, адаптированный под экран")
+                    }
                 }
             }
         }
+        .task(id: textMode) {
+            guard book.format == .pdf, textMode, reflow == nil else { return }
+            if let manifest = await PDFReflow.ensure(directory: book.directory, pdf: book.fileURL) {
+                reflow = manifest
+            } else {
+                noTextLayer = true
+                textMode = false
+            }
+        }
+        .alert("Текст не найден", isPresented: $noTextLayer) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("В этом PDF нет текстового слоя — скорее всего, это скан. Книга открыта в исходном виде.")
+        }
         .onAppear {
             openedAt = Date()
+            ReadingTracker.reset()
             book.lastOpenedAt = Date()
         }
         .onDisappear {
-            let seconds = Int(Date().timeIntervalSince(openedAt))
+            // Для текстовой читалки в зачёт идёт только активное время; для исходных страниц PDF — время открытия.
+            let seconds = ReadingTracker.isTracking ? ReadingTracker.activeSeconds : Int(Date().timeIntervalSince(openedAt))
+            ReadingTracker.reset()
             if seconds >= 20 {
                 context.insert(ReadingSession(day: Date().startOfDay, seconds: min(seconds, 6 * 3600), book: book))
             }
@@ -63,38 +115,6 @@ struct ReaderView: View {
     private var missing: some View {
         EmptyStateView(symbol: "exclamationmark.triangle", title: "Файл книги не найден",
                        message: "Содержимое книги отсутствует на устройстве. Удалите книгу и импортируйте её заново.")
-    }
-}
-
-/// Панель действий над выделенным текстом.
-struct SelectionBar: View {
-    let onHighlight: (String) -> Void
-    let onQuote: () -> Void
-    let onComment: () -> Void
-    let onCopy: () -> Void
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(Palette.highlightKeys, id: \.self) { key in
-                Button { onHighlight(key) } label: {
-                    Circle().fill(Color(uiColor: Palette.highlightUIColor(key))).frame(width: 28, height: 28)
-                }
-                .accessibilityLabel("Выделить цветом \(key)")
-            }
-            Divider().frame(height: 24)
-            Button(action: onQuote) { Image(systemName: "star").font(.title3) }
-                .accessibilityLabel("Сохранить цитату в избранное")
-            Button(action: onComment) { Image(systemName: "text.bubble").font(.title3) }
-                .accessibilityLabel("Выделить с комментарием")
-            Button(action: onCopy) { Image(systemName: "doc.on.doc").font(.title3) }
-                .accessibilityLabel("Скопировать")
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 
@@ -109,7 +129,7 @@ struct HighlightSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(highlight.text).font(.callout).italic().lineLimit(8)
+                    Text(highlight.text).font(.callout).fontDesign(.serif).lineLimit(8)
                     if !highlight.locationTitle.isEmpty {
                         Text(highlight.locationTitle).font(.caption).foregroundStyle(.secondary)
                     }
@@ -292,7 +312,6 @@ struct CoverView: View {
                 }
             }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 5, y: 3)
         .task(id: book.uid) {
             guard let url = book.coverURL else { return }
             image = ImageLoader.cached(url)

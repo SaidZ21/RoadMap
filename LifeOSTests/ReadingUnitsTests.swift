@@ -38,12 +38,20 @@ final class ReadingUnitsTests: XCTestCase {
         XCTAssertEqual(units.count, 2)
     }
 
-    func testEPUBProgressInsideUnit() {
+    func testEPUBProgressIsHonestShareOfUnitFiles() {
         let unit = ReadingUnit(key: "k", title: "t", source: .epubTOC, start: 1, end: 2, weight: 30_000)
         let sizes = [500, 20_000, 10_000]
-        XCTAssertNil(ReadingUnits.epubProgress(unit, sizes: sizes, spineIndex: 0, fraction: 1))
-        XCTAssertEqual(ReadingUnits.epubProgress(unit, sizes: sizes, spineIndex: 1, fraction: 0.5) ?? -1, 1.0 / 3, accuracy: 0.001)
-        XCTAssertEqual(ReadingUnits.epubProgress(unit, sizes: sizes, spineIndex: 2, fraction: 1) ?? -1, 1, accuracy: 0.001)
+        XCTAssertEqual(ReadingUnits.epubProgress(unit, sizes: sizes) { $0 == 0 ? 1 : 0 }, 0, accuracy: 0.001)
+        XCTAssertEqual(ReadingUnits.epubProgress(unit, sizes: sizes) { $0 == 1 ? 0.5 : 0 }, 1.0 / 3, accuracy: 0.001)
+        XCTAssertEqual(ReadingUnits.epubProgress(unit, sizes: sizes) { _ in 1 }, 1, accuracy: 0.001)
+    }
+
+    func testReflowedPDFPartsAreSectionsNotChapters() {
+        let units = ReadingUnits.epub(manifest(spine: ["part0001.html", "part0002.html"], sizes: [9_000, 9_000],
+                                               toc: [("Страницы 1–8", "part0001.html"), ("Страницы 9–16", "part0002.html")]),
+                                      chapters: false)
+        XCTAssertEqual(units.count, 2)
+        XCTAssertTrue(units.allSatisfy { !$0.source.isChapter })
     }
 
     func testPDFOutlineUsesTopLevelWithEnoughEntries() {
@@ -78,6 +86,7 @@ final class ReadingUnitsTests: XCTestCase {
     }
 
     func testCompletionNeedsProgressAndTime() {
+        XCTAssertEqual(ReadingUnits.requiredSeconds(ReadingUnit(key: "k", title: "t", source: .epubTOC, start: 0, end: 0, weight: 50_000)), 0)
         XCTAssertEqual(ReadingUnits.state(progress: 0.5, seconds: 999, required: 60, completed: false), .reading(progress: 0.5))
         XCTAssertEqual(ReadingUnits.state(progress: 0.95, seconds: 10, required: 60, completed: false), .needTime(secondsLeft: 50))
         XCTAssertEqual(ReadingUnits.state(progress: 0.95, seconds: 60, required: 60, completed: false), .ready)

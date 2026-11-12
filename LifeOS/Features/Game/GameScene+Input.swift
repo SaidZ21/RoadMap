@@ -92,8 +92,8 @@ extension GameScene {
         playerNode.position = (playerNode.position + velocity * step).clamped(half: GameBalance.arenaHalfSize - 18)
         playerNode.zPosition = -playerNode.position.y
 
-        // Эмодзи смотрят влево, поэтому при движении вправо спрайт отражается.
-        if abs(facing.dx) > 0.15 { playerBody.xScale = facing.dx > 0 ? -1 : 1 }
+        // Спрайт персонажа нарисован лицом вправо.
+        if abs(facing.dx) > 0.15 { playerBody.xScale = facing.dx > 0 ? 1 : -1 }
         let isMoving = velocity.length > 1
         playerBody.position.y = isMoving ? abs(sin(CGFloat(clock) * 14)) * 4 : 0
         playerBody.alpha = clock < invulnerableUntil && Int(clock * 20) % 2 == 0 ? 0.35 : 1
