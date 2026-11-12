@@ -13,6 +13,7 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var importErrors: [String] = []
     @State private var reading: ReaderRequest?
+    @State private var showFreeSearch = false
     @State private var quoteDetail: Highlight?
 
     private var recentQuotes: [Highlight] {
@@ -58,6 +59,13 @@ struct LibraryView: View {
                         .accessibilityLabel("Импортировать книгу")
                         .disabled(isImporting)
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        FreeBooksView()
+                    } label: {
+                        Label("Найти книгу", systemImage: "text.magnifyingglass")
+                    }
+                }
             }
             .overlay {
                 if isImporting {
@@ -90,12 +98,10 @@ struct LibraryView: View {
                 }
             }
             #if DEBUG
+            .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
             .task {
-                // Для автоматической проверки: `-demoCatalog YES` скачивает первую книгу каталога.
-                if UserDefaults.standard.bool(forKey: "demoCatalog"), let item = FreeBook.catalog.first,
-                   !books.contains(where: { $0.title.contains(item.title) }) {
-                    do { try await FreeBookLoader.download(item, into: context) } catch { importErrors = [error.localizedDescription] }
-                }
+                // Для автоматической проверки: `-demoSearch Чехов` сразу открывает поиск с запросом.
+                if UserDefaults.standard.string(forKey: "demoSearch") != nil { showFreeSearch = true }
             }
             .task {
                 // Для автоматических скриншотов: `-startBook pdf|epub` сразу открывает книгу.
