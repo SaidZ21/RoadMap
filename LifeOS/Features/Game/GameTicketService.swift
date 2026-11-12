@@ -42,6 +42,19 @@ enum GameTicketService {
             .sorted { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
     }
 
+    /// Пробные билеты, чтобы игру можно было попробовать до первой прочитанной главы.
+    /// Ключи фиксированы, поэтому повторный вызов новых билетов не создаёт.
+    static let trialTickets = 5
+    private static let trialBook = UUID(uuidString: "00000000-0000-0000-0000-0000000E0001") ?? UUID()
+
+    static func grantTrialTickets(_ c: ModelContext) {
+        for number in 1...trialTickets {
+            let unit = ReadingUnit(key: "trial:\(number)", title: "Пробный билет \(number)", source: .epubSpine,
+                                   start: 0, end: 0, weight: 1)
+            complete(record(bookUID: trialBook, bookTitle: "Пробные билеты", unit: unit, c), c)
+        }
+    }
+
     static func activeRun(_ c: ModelContext) -> EvolutionRun? {
         DataService.all(EvolutionRun.self, c).filter(\.isActive).max { $0.startedAt < $1.startedAt }
     }

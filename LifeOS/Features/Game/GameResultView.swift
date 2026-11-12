@@ -35,7 +35,7 @@ struct GameResultView: View {
                 Text("В лагерь").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.green)
+            .tint(Brand.sage)
         }
         .padding(24)
         .frame(maxWidth: 360)

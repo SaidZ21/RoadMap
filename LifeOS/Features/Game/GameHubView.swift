@@ -24,7 +24,7 @@ struct GameHubView: View {
                     CampView(profile: profile)
                     if !finishedRuns.isEmpty { history }
                     Toggle("Звук в игре", isOn: $soundOn).card()
-                    Text("Билеты выдаются за чтение: дочитайте главу в библиотеке и нажмите «Завершить главу». Один билет — одна экспедиция. Билеты не сгорают.")
+                    Text("Первые \(GameTicketService.trialTickets) билетов — пробные. Дальше билеты даёт чтение: дочитайте главу в библиотеке и нажмите «Завершить главу». Один билет — одна экспедиция. Билеты не сгорают.")
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
@@ -37,6 +37,7 @@ struct GameHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             _ = GameProgressService.profile(context)
+            GameTicketService.grantTrialTickets(context)
             #if DEBUG
             startDemoRunIfAsked()
             #endif
