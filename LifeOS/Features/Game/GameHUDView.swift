@@ -79,7 +79,8 @@ struct GameHUDView: View {
 
     private func bar<Label: View>(value: Double, colors: [Color], height: CGFloat,
                                   @ViewBuilder label: () -> Label) -> some View {
-        GeometryReader { geometry in
+        let caption = label()
+        return GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(.black.opacity(0.45))
                 Capsule()
@@ -88,7 +89,7 @@ struct GameHUDView: View {
                     .opacity(value > 0 ? 1 : 0)
                     .animation(.easeOut(duration: 0.15), value: value)
             }
-            .overlay { label() }
+            .overlay { caption }
         }
         .frame(height: height)
         .allowsHitTesting(false)
