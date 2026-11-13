@@ -129,6 +129,7 @@ struct DeckDetailView: View {
     @State private var importing = false
     @State private var swipe: SwipeSession?
     @State private var training: TrainingMode?
+    @State private var activity: DeckActivity?
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
@@ -178,6 +179,13 @@ struct DeckDetailView: View {
         .fullScreenCover(item: $training) { mode in
             TrainingView(mode: mode, cards: trainingSession(cards))
         }
+        .fullScreenCover(item: $activity) { activity in
+            switch activity {
+            case .learn: LearnView(title: title, cards: cards)
+            case .test: WordTestView(title: title, cards: cards)
+            case .match: MatchGameView(title: title, cards: cards)
+            }
+        }
         .alert("Название набора", isPresented: $renaming) {
             TextField("Название", text: $newName)
             Button("Отмена", role: .cancel) {}
@@ -194,7 +202,13 @@ struct DeckDetailView: View {
         .onAppear {
             guard !demoHandled else { return }
             demoHandled = true
-            if UserDefaults.standard.string(forKey: "wordsScreen") == "swipe" { swipe = SwipeSession(cards: cards) }
+            switch UserDefaults.standard.string(forKey: "wordsScreen") {
+            case "swipe": swipe = SwipeSession(cards: cards)
+            case "learn": activity = .learn
+            case "test": activity = .test
+            case "match": activity = .match
+            default: break
+            }
         }
     }
 
@@ -240,6 +254,11 @@ struct DeckDetailView: View {
             .buttonStyle(.borderless)
             .disabled(cards.isEmpty)
 
+            HStack(spacing: 10) {
+                small("Заучивание", "brain.head.profile") { activity = .learn }
+                small("Тест", "checklist") { activity = .test }
+                small("Подбор", "square.grid.3x2") { activity = .match }
+            }
             HStack(spacing: 10) {
                 small("Выбор", "square.grid.2x2") { training = .choice }
                 small("Пиньинь", "keyboard") { training = .typing }
@@ -309,6 +328,11 @@ struct DeckDetailView: View {
         try? context.save()
         name = value
     }
+}
+
+enum DeckActivity: String, Identifiable {
+    case learn, test, match
+    var id: String { rawValue }
 }
 
 /// Обёртка, чтобы показать полноэкранную тренировку по списку карточек.

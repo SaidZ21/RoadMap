@@ -91,7 +91,7 @@ struct WordsView: View {
         switch screen {
         case "import": importing = true
         case "folder": route = folderStore.folders.first.map { .folder($0.id) }
-        case "deck", "swipe": route = deckSummaries.first.map { .deck($0.name) }
+        case "deck", "swipe", "learn", "test", "match": route = deckSummaries.first.map { .deck($0.name) }
         default: break
         }
     }
@@ -342,8 +342,18 @@ struct QuickWordSheet: View {
     @Query private var cards: [WordCard]
     @State private var pinyin = ""
     @State private var translation = ""
+    @State private var deck = ""
+    @State private var newDeck = ""
+    /// Последний выбранный набор: слова из одной книги удобно складывать в одно место.
+    @AppStorage("quickWordDeck") private var lastDeck = ""
 
     private var existing: WordCard? { cards.first { $0.hanzi == hanzi } }
+    private var decks: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
+    private var isChinese: Bool { Chinese.containsHanzi(hanzi) }
+    private static let newDeckTag = "\u{1}new"
+    private var chosenDeck: String {
+        deck == Self.newDeckTag ? newDeck.trimmingCharacters(in: .whitespaces) : deck
+    }
 
     var body: some View {
         NavigationStack {
@@ -355,10 +365,21 @@ struct QuickWordSheet: View {
                         Button { Speaker.shared.speak(hanzi) } label: { Image(systemName: "speaker.wave.2") }
                             .accessibilityLabel("Произнести")
                     }
-                    TextField("Пиньинь", text: $pinyin).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField(isChinese ? "Пиньинь" : "Транскрипция (необязательно)", text: $pinyin)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Перевод", text: $translation, axis: .vertical)
                 } footer: {
                     if existing != nil { Text("Это слово уже есть в словаре — перевод обновится.") }
+                }
+                Section("Набор") {
+                    Picker("Набор", selection: $deck) {
+                        Text("Без набора").tag("")
+                        ForEach(decks, id: \.self) { Text($0).tag($0) }
+                        Text("Новый набор…").tag(Self.newDeckTag)
+                    }
+                    if deck == Self.newDeckTag {
+                        TextField("Название, например «Слова из книги»", text: $newDeck)
+                    }
                 }
             }
             .navigationTitle("В слова")
@@ -368,8 +389,10 @@ struct QuickWordSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Сохранить") {
                         let card = existing ?? WordCard(hanzi: hanzi)
-                        card.pinyin = pinyin
+                        card.pinyin = isChinese ? Chinese.toneMarks(pinyin) : pinyin
                         card.translation = translation
+                        if existing == nil || !chosenDeck.isEmpty { card.deck = chosenDeck }
+                        lastDeck = chosenDeck
                         if existing == nil { context.insert(card) }
                         try? context.save()
                         Haptics.success()
@@ -379,10 +402,11 @@ struct QuickWordSheet: View {
                 }
             }
             .onAppear {
-                pinyin = existing?.pinyin ?? Chinese.pinyin(for: hanzi)
+                pinyin = existing?.pinyin ?? (isChinese ? Chinese.pinyin(for: hanzi) : "")
                 translation = existing?.translation ?? ""
+                deck = existing?.deck ?? (decks.contains(lastDeck) ? lastDeck : "")
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }
