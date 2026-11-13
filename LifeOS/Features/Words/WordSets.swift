@@ -349,11 +349,22 @@ struct WordFolderDetailView: View {
     @Environment(\.modelContext) private var context
     @Query private var cards: [WordCard]
     @State private var newCard: WordCard?
+    @State private var editingCard: WordCard?
+    @State private var moving: SwipeSession?
     @State private var editing = false
     @State private var importing = false
     @State private var confirmDelete = false
     @State private var openDeck: String?
     private var store: WordFolderStore { WordFolderStore.shared }
+
+    /// Слова всех наборов папки, новые сверху.
+    private var folderCards: [WordCard] {
+        guard let folder = store.folder(id: folderID) else { return [] }
+        return cards.filter { !$0.isBlank && folder.decks.contains($0.deck) }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var allDeckNames: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
 
     var body: some View {
         let folder = store.folder(id: folderID)
@@ -417,8 +428,11 @@ struct WordFolderDetailView: View {
             } header: {
                 Text("Наборы")
             }
+
+            wordsSection
         }
         .screenBackground()
+        .modifier(FolderWordSheets(editingCard: $editingCard, moving: $moving, decks: allDeckNames))
         .navigationTitle(folder?.name ?? "Папка")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -449,10 +463,70 @@ struct WordFolderDetailView: View {
 }
 
 extension WordFolderDetailView {
+    /// Все слова папки: нажатие открывает карточку, свайп — перенос или удаление.
+    @ViewBuilder fileprivate var wordsSection: some View {
+        let list = folderCards
+        Section {
+            if list.isEmpty {
+                Text("Слов пока нет — добавьте слово или список.").foregroundStyle(.secondary)
+            }
+            ForEach(list) { card in
+                Button { editingCard = card } label: { FolderWordRow(card: card) }
+                    .buttonStyle(.plain)
+                    .cardRow()
+                    .swipeActions {
+                        Button("Удалить", role: .destructive) {
+                            context.delete(card)
+                            try? context.save()
+                        }
+                        Button("Перенести", systemImage: "folder") { moving = SwipeSession(cards: [card]) }
+                            .tint(Brand.accent)
+                    }
+            }
+        } header: {
+            Text("Слова · \(list.count)")
+        }
+    }
+
     fileprivate func addWord() {
         let card = WordCard()
         context.insert(card)
         newCard = card
+    }
+}
+
+/// Слово в списке папки: как в общем списке, плюс набор, в котором оно лежит.
+private struct FolderWordRow: View {
+    let card: WordCard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            WordRow(card: card)
+            if !card.deck.isEmpty {
+                Label(card.deck, systemImage: "rectangle.stack")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 2)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Листы экрана папки для слов: карточка слова и перенос.
+private struct FolderWordSheets: ViewModifier {
+    @Binding var editingCard: WordCard?
+    @Binding var moving: SwipeSession?
+    let decks: [String]
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editingCard) { card in
+                NavigationStack { CardEditorView(card: card, decks: decks) }
+            }
+            .sheet(item: $moving) { session in
+                MoveWordsSheet(cards: session.cards, decks: decks)
+            }
     }
 }
 
