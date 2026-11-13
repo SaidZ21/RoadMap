@@ -156,6 +156,7 @@ enum DataService {
         for event in all(Event.self, c) { delete(event, c) }
         for habit in all(Habit.self, c) { delete(habit, c) }
         for note in all(Note.self, c) { delete(note, c) }
+        for word in all(VocabularyWord.self, c) { c.delete(word) }
         for link in all(EntityLink.self, c) { c.delete(link) }
         for attachment in all(FileAttachment.self, c) { delete(attachment, c) }
         try? c.save()

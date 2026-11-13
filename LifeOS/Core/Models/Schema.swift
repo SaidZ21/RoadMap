@@ -9,7 +9,7 @@ enum SchemaV1: VersionedSchema {
         [Area.self, Goal.self, Stage.self, TaskItem.self,
          Event.self, Habit.self, HabitLog.self,
          Book.self, Highlight.self, Bookmark.self, ReadingSession.self,
-         Note.self, FileAttachment.self, EntityLink.self]
+         Note.self, FileAttachment.self, EntityLink.self, VocabularyWord.self]
     }
 }
 
@@ -32,6 +32,7 @@ typealias ReadingSession = SchemaV1.ReadingSession
 typealias Note = SchemaV1.Note
 typealias FileAttachment = SchemaV1.FileAttachment
 typealias EntityLink = SchemaV1.EntityLink
+typealias VocabularyWord = SchemaV1.VocabularyWord
 
 enum AppContainer {
     static func make(inMemory: Bool = false) throws -> ModelContainer {
