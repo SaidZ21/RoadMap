@@ -6,7 +6,7 @@ Personal Life OS — личное iOS-приложение: цели и этап
 - Состояние работы: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 - План и архитектура: [docs/PLAN.md](docs/PLAN.md)
 - **Как посмотреть и установить без Mac: [docs/INSTALL.md](docs/INSTALL.md)**
-- Скриншоты экранов: [docs/screenshots](docs/screenshots)
+- Скриншоты экранов: архив `screenshots` в последнем запуске GitHub Actions → iOS build
 
 ## Запуск
 

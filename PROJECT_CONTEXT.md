@@ -9,8 +9,8 @@ Personal Life OS — нативное iOS-приложение: SwiftUI + SwiftD
 - Сборка: GitHub Actions (`.github/workflows/build.yml`, macos-26, Xcode 26.6) — Debug для симулятора и
   неподписанный Release IPA собираются без ошибок. Это единственный компилятор: у пользователя нет Mac.
 - Запуск: приложение стартует в симуляторе, пустое при первом запуске; с демо-данными открываются все вкладки
-  и экраны «Ещё» без падений. Скриншоты CI коммитит в `docs/screenshots` (коммит `[skip ci]`) —
-  **перед своим push делать `git pull --rebase`**.
+  и экраны «Ещё» без падений. Скриншоты — только архив `screenshots` в Actions
+  (30 дней); в git не коммитятся (история вычищена от них 13.11.2026, `docs/screenshots/` в `.gitignore`).
 - Артефакты каждого запуска: `LifeOS-ipa` (для Sideloadly/AltStore), `LifeOS-simulator-app` (для Appetize), `screenshots`.
 - Не проверено: ручное взаимодействие (ввод, импорт реальных EPUB/PDF, выделения, уведомления), работа на устройстве.
 - Аргументы запуска для отладки: `-seedDemo YES` (только Debug), `-startTab 0…4`,

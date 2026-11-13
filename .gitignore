@@ -4,3 +4,5 @@ DerivedData/
 build/
 *.xcuserstate
 __pycache__/
+docs/screenshots/
+screenshots/
