@@ -199,14 +199,18 @@ private let epubScript = #"""
     if (changed || tick % 10 === 0) { reportRead(); }
   }, 1000);
 
-  // Ведущая подсветка. Использует CSS Custom Highlight API: DOM книги не меняется,
-  // поэтому смещения сохранённых выделений остаются верными.
+  // Ведущая подсветка как телесуфлёр: текущая строка держится на одном уровне экрана и мягко подсвечена,
+  // по ней непрерывно скользит заливка до конца текущего слова; при переходе на новую строку
+  // текст плавно уезжает вверх на одну строку. DOM книги не меняется (CSS Custom Highlight API
+  // и отдельный слой поверх текста), поэтому смещения сохранённых выделений остаются верными.
   var paceStyle = document.createElement('style');
   head.appendChild(paceStyle);
   var CJK = '㐀-鿿豈-﫿぀-ヿ';
   var WORD_RE = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
   var CJK_RE = new RegExp('[' + CJK + ']');
-  var PACE = { words: null, idx: -1, timer: null, running: false, wpm: 200, dirty: true };
+  var PACE_ANCHOR = 0.33;
+  var PACE = { words: null, idx: -1, timer: null, running: false, wpm: 200, dirty: true,
+               line: null, fill: null, scrollAnim: 0 };
 
   function paceSupported() { return !!(window.CSS && CSS.highlights && window.Highlight); }
 
@@ -234,6 +238,7 @@ private let epubScript = #"""
     }
     PACE.words = words;
     PACE.dirty = false;
+    PACE.line = null;
   }
 
   function paceRange(w) {
@@ -259,37 +264,90 @@ private let epubScript = #"""
     return base * f;
   }
 
-  function paceClear() {
-    if (!paceSupported()) { return; }
-    CSS.highlights.delete('lifeos-pace-line');
-    CSS.highlights.delete('lifeos-pace-word');
-  }
-
-  function pacePaint(i, rect) {
-    var words = PACE.words, first = i, last = i, k;
+  // Строка текущего слова: границы в координатах документа (не зависят от прокрутки).
+  function paceLine(i, rect) {
+    var words = PACE.words, first = i, last = i, k, top = rect.top, bottom = rect.bottom, left = rect.left, right = rect.right;
     for (k = i - 1; k >= 0 && k > i - 80; k--) {
       var rk = paceRect(k);
       if (!rk) { continue; }
       if (!sameLine(rk, rect)) { break; }
-      first = k;
+      first = k; left = Math.min(left, rk.left); top = Math.min(top, rk.top); bottom = Math.max(bottom, rk.bottom);
     }
     for (k = i + 1; k < words.length && k < i + 80; k++) {
       var rn = paceRect(k);
       if (!rn) { continue; }
       if (!sameLine(rn, rect)) { break; }
-      last = k;
+      last = k; right = Math.max(right, rn.right); top = Math.min(top, rn.top); bottom = Math.max(bottom, rn.bottom);
     }
-    var line = document.createRange();
-    line.setStart(words[first].node, words[first].start);
-    line.setEnd(words[last].node, words[last].end);
-    CSS.highlights.set('lifeos-pace-line', new Highlight(line));
-    CSS.highlights.set('lifeos-pace-word', new Highlight(paceRange(words[i])));
+    var sx = window.scrollX, sy = window.scrollY;
+    return { first: first, last: last, left: left + sx, right: right + sx, top: top + sy, bottom: bottom + sy };
+  }
 
-    // Текущая строка держится в верхней трети экрана.
-    var h = window.innerHeight;
-    if (rect.bottom > h * 0.62 || rect.top < h * 0.12) {
-      window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - h * 0.3), behavior: 'smooth' });
+  function paceFillEl() {
+    if (!PACE.fill || !PACE.fill.parentNode) {
+      var f = document.createElement('div');
+      f.id = 'lifeos-pace-fill';
+      f.setAttribute('aria-hidden', 'true');
+      document.documentElement.appendChild(f);
+      PACE.fill = f;
     }
+    return PACE.fill;
+  }
+
+  // Плавная прокрутка своим циклом кадров: одинаково ведёт себя во всех версиях WebKit.
+  function paceScrollTo(y, ms) {
+    cancelAnimationFrame(PACE.scrollAnim);
+    var max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    y = Math.max(0, Math.min(max, y));
+    var from = window.scrollY, delta = y - from, t0 = null;
+    if (Math.abs(delta) < 1) { return; }
+    function frame(t) {
+      if (t0 === null) { t0 = t; }
+      var p = Math.min(1, (t - t0) / ms);
+      var e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      window.scrollTo(0, from + delta * e);
+      if (p < 1) { PACE.scrollAnim = requestAnimationFrame(frame); }
+    }
+    PACE.scrollAnim = requestAnimationFrame(frame);
+  }
+
+  function paceEnterLine(i, rect) {
+    var line = paceLine(i, rect), words = PACE.words;
+    PACE.line = line;
+    var band = document.createRange();
+    band.setStart(words[line.first].node, words[line.first].start);
+    band.setEnd(words[line.last].node, words[line.last].end);
+    CSS.highlights.set('lifeos-pace-line', new Highlight(band));
+    // Заливка начинается от начала строки (при продолжении с середины — от начала текущего слова).
+    var f = paceFillEl(), pad = 2;
+    f.style.transition = 'none';
+    f.style.display = 'block';
+    f.style.left = line.left + 'px';
+    f.style.top = (line.top - pad) + 'px';
+    f.style.height = (line.bottom - line.top + pad * 2) + 'px';
+    f.style.width = Math.max(0, rect.left + window.scrollX - line.left) + 'px';
+    void f.offsetWidth;
+    // Строка встаёт на постоянный уровень экрана; сдвиг — обычно ровно на одну строку.
+    paceScrollTo(line.top - window.innerHeight * PACE_ANCHOR, 380);
+  }
+
+  function paceClear() {
+    cancelAnimationFrame(PACE.scrollAnim);
+    if (paceSupported()) {
+      CSS.highlights.delete('lifeos-pace-line');
+      CSS.highlights.delete('lifeos-pace-word');
+    }
+    if (PACE.fill) { PACE.fill.style.transition = 'none'; PACE.fill.style.display = 'none'; PACE.fill.style.width = '0'; }
+    PACE.line = null;
+  }
+
+  function paceFreeze() {
+    cancelAnimationFrame(PACE.scrollAnim);
+    var f = PACE.fill;
+    if (!f) { return; }
+    var w = getComputedStyle(f).width;
+    f.style.transition = 'none';
+    f.style.width = w;
   }
 
   function paceStep() {
@@ -303,8 +361,14 @@ private let epubScript = #"""
       post({ type: 'pace', state: 'end' });
       return;
     }
-    pacePaint(PACE.idx, rect);
-    PACE.timer = setTimeout(function () { PACE.idx++; paceStep(); }, paceDuration(words[PACE.idx]));
+    var line = PACE.line;
+    if (!line || PACE.idx < line.first || PACE.idx > line.last) { paceEnterLine(PACE.idx, rect); line = PACE.line; }
+    var d = paceDuration(words[PACE.idx]);
+    // Край заливки за время слова доходит до его конца: движение непрерывное, со скоростью чтения.
+    var f = PACE.fill;
+    f.style.transition = 'width ' + Math.round(d) + 'ms linear';
+    f.style.width = Math.max(0, rect.right + window.scrollX - line.left) + 'px';
+    PACE.timer = setTimeout(function () { PACE.idx++; paceStep(); }, d);
   }
 
   // Первое слово, видимое сверху экрана (слова идут сверху вниз — бинарный поиск).
@@ -319,13 +383,16 @@ private let epubScript = #"""
     return ans;
   }
 
-  window.lifeosPaceStyle = function (lineColor, wordColor) {
+  window.lifeosPaceStyle = function (lineColor, wordColor, dark) {
     paceStyle.textContent = '::highlight(lifeos-pace-line){background-color:' + lineColor + ';}' +
-      '::highlight(lifeos-pace-word){background-color:' + wordColor + ';border-radius:3px;}';
+      '#lifeos-pace-fill{position:absolute;display:none;width:0;pointer-events:none;border-radius:4px;' +
+      'z-index:2147483000;background:' + wordColor + ';mix-blend-mode:' + (dark ? 'screen' : 'multiply') + ';}';
+    PACE.line = null;  // шрифт или тема могли изменить раскладку строк
   };
   window.lifeosPaceStart = function (wpm, fromTop) {
     if (!paceSupported()) { post({ type: 'pace', state: 'unsupported' }); return; }
     clearTimeout(PACE.timer);
+    paceFreeze();
     PACE.wpm = wpm;
     if (PACE.dirty || !PACE.words) { paceBuild(); }
     if (fromTop) {
@@ -333,7 +400,7 @@ private let epubScript = #"""
     } else {
       // Продолжить с текущего слова, если оно на экране; иначе — с первого видимого.
       var rect = (PACE.idx >= 0 && PACE.idx < PACE.words.length) ? paceRect(PACE.idx) : null;
-      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) { PACE.idx = paceFirstVisible(); }
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) { PACE.idx = paceFirstVisible(); PACE.line = null; }
     }
     PACE.running = true;
     post({ type: 'pace', state: 'running' });
@@ -341,6 +408,7 @@ private let epubScript = #"""
   };
   window.lifeosPacePause = function () {
     clearTimeout(PACE.timer);
+    paceFreeze();
     if (PACE.running) { PACE.running = false; post({ type: 'pace', state: 'paused' }); }
   };
   window.lifeosPaceStop = function () {
@@ -349,6 +417,13 @@ private let epubScript = #"""
     paceClear();
   };
   window.lifeosPaceSpeed = function (wpm) { PACE.wpm = wpm; };
+  // Для автоматических проверок: текущее слово и строка.
+  window.lifeosPaceDebug = function () {
+    var w = (PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length) ? PACE.words[PACE.idx] : null;
+    return { word: w ? w.text : null, idx: PACE.idx, running: PACE.running,
+             line: PACE.line ? { first: PACE.line.first, last: PACE.line.last, top: PACE.line.top } : null };
+  };
+  window.addEventListener('resize', function () { PACE.line = null; });
   // Касание экрана во время чтения ставит подсветку на паузу (пользователь листает или выделяет).
   document.addEventListener('touchstart', function () {
     if (PACE.running) { window.lifeosPacePause(); }
@@ -680,7 +755,7 @@ final class EPUBReaderController {
 
     private var paceStyleScript: String {
         let dark = theme.isDark
-        return "lifeosPaceStyle(\(Self.quote(paceColor.lineCSS(dark: dark))), \(Self.quote(paceColor.wordCSS(dark: dark))));"
+        return "lifeosPaceStyle(\(Self.quote(paceColor.lineCSS(dark: dark))), \(Self.quote(paceColor.wordCSS(dark: dark))), \(dark));"
     }
 
     func apply(_ highlight: Highlight) {
