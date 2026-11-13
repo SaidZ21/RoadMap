@@ -295,7 +295,7 @@ struct BKRSSearchView: View {
                     var phrase: BKRSService.Entry?
                     if kind == .wordByWord, Chinese.containsHanzi(trimmed) {
                         let entry = BKRSService.phraseEntry(trimmed, from: items, sourceURL: url)
-                        translation = BKRSService.shortMeaning(entry.meaningText)
+                        translation = BKRSService.phraseTranslation(items)
                         phrase = entry
                     }
                     phase = .matches(kind, items, related: related, phrase: phrase)
@@ -328,6 +328,11 @@ extension BKRSService {
         let pinyin = parts.map(\.pinyin).filter { !$0.isEmpty }.joined(separator: " ")
         let meaning = parts.map { "\($0.hanzi): \(shortMeaning($0.meaning))" }.joined(separator: "\n")
         return Entry(headword: phrase, pinyin: pinyin, meaningHTML: "", meaningText: meaning, sourceURL: sourceURL)
+    }
+
+    /// Короткий перевод фразы по частям: «кошечка + бодрый, энергичный + а?».
+    static func phraseTranslation(_ parts: [Match]) -> String {
+        parts.map { shortMeaning($0.meaning) }.filter { !$0.isEmpty }.joined(separator: " + ")
     }
 
     /// Короткий перевод для карточки: первые значения статьи без нумерации и помет, до ~60 символов.

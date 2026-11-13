@@ -464,7 +464,7 @@ struct QuickWordSheet: View {
                 case .matches(.wordByWord, let parts, _, let url):
                     let entry = BKRSService.phraseEntry(hanzi, from: parts, sourceURL: url)
                     if !entry.pinyin.isEmpty { pinyin = entry.pinyin }
-                    translation = parts.map { BKRSService.shortMeaning($0.meaning) }.filter { !$0.isEmpty }.joined(separator: " + ")
+                    translation = BKRSService.phraseTranslation(parts)
                     fullMeaning = entry.meaningText
                     lookup = .idle
                 case .matches, .notFound:
