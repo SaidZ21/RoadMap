@@ -23,7 +23,10 @@ enum TrainingMode: String, CaseIterable, Identifiable {
 /// Тренировка слов: перевернуть карточку, выбрать перевод из четырёх или набрать пиньинь.
 struct TrainingView: View {
     let mode: TrainingMode
-    let cards: [WordCard]
+    /// Список фиксируется при старте: экран, открывший тренировку, перерисовывается после каждого ответа
+    /// и передаёт заново перемешанный список — без фиксации номер карточки указывал бы на другое слово,
+    /// а варианты ответа оставались от предыдущего.
+    @State private var cards: [WordCard]
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var index = 0
@@ -33,6 +36,11 @@ struct TrainingView: View {
     @State private var typed = ""
     @State private var options: [String] = []
     @FocusState private var typing: Bool
+
+    init(mode: TrainingMode, cards: [WordCard]) {
+        self.mode = mode
+        _cards = State(initialValue: cards)
+    }
 
     private var current: WordCard? { cards.indices.contains(index) ? cards[index] : nil }
     /// Для выбора из четырёх нужно минимум четыре разных перевода.
@@ -44,11 +52,23 @@ struct TrainingView: View {
         NavigationStack {
             VStack(spacing: 20) {
                 if let card = current {
-                    ProgressBar(progress: Double(index) / Double(max(cards.count, 1)), color: Brand.accent, height: 6)
-                    Spacer(minLength: 0)
-                    cardFace(card)
-                    Spacer(minLength: 0)
-                    controls(card)
+                    VStack(spacing: 8) {
+                        ProgressBar(progress: Double(index) / Double(max(cards.count, 1)), color: Brand.accent, height: 6)
+                        HStack {
+                            Text(effectiveMode.title)
+                            Spacer()
+                            Label("\(correctCount)", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.sage)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    }
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            cardFace(card)
+                            controls(card)
+                        }
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 } else {
                     finish
                 }
@@ -67,29 +87,39 @@ struct TrainingView: View {
     }
 
     private func cardFace(_ card: WordCard) -> some View {
-        VStack(spacing: 14) {
-            Text(card.hanzi).font(.system(size: 64, weight: .medium)).minimumScaleFactor(0.4).lineLimit(2)
-            if effectiveMode == .typing {
+        let speak = Chinese.containsHanzi(card.hanzi) ? card.hanzi : nil
+        return VStack(spacing: 12) {
+            switch effectiveMode {
+            case .flip:
+                PromptCard(title: revealed ? "Ответ" : "Вспомните перевод", text: card.hanzi,
+                           subtitle: revealed ? card.pinyin : nil, speak: speak)
+                if revealed {
+                    answerCard(card)
+                } else {
+                    Text("Нажмите на карточку, чтобы увидеть ответ")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            case .choice:
+                PromptCard(title: "Выберите перевод", text: card.hanzi,
+                           subtitle: revealed ? card.pinyin : nil, speak: speak)
+            case .typing:
+                PromptCard(title: "Напишите пиньинь", text: card.hanzi, subtitle: nil, speak: speak)
                 Text(card.translation).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-            if revealed {
-                Text(card.pinyin).font(.title2).foregroundStyle(Brand.accent)
-                if effectiveMode != .typing {
-                    Text(card.translation).font(.title3).multilineTextAlignment(.center)
-                }
-                if !card.example.isEmpty {
-                    Text(card.example).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-            }
-            Button { Speaker.shared.speak(card.hanzi) } label: {
-                Image(systemName: "speaker.wave.2").font(.title3).padding(10)
-            }
-            .accessibilityLabel("Произнести")
         }
-        .frame(maxWidth: .infinity, minHeight: 280)
-        .card(padding: 24, radius: 28)
         .contentShape(Rectangle())
-        .onTapGesture { if effectiveMode == .flip { withAnimation { revealed = true } } }
+        .onTapGesture { if effectiveMode == .flip, !revealed { withAnimation { revealed = true } } }
+    }
+
+    private func answerCard(_ card: WordCard) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(card.translation).font(.title3.weight(.medium))
+            if !card.example.isEmpty {
+                Text(card.example).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .card(padding: 18, radius: 20)
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     @ViewBuilder
@@ -107,20 +137,14 @@ struct TrainingView: View {
         case .choice:
             VStack(spacing: 10) {
                 ForEach(options, id: \.self) { option in
-                    Button {
+                    OptionButton(text: option, state: optionState(option, card)) {
                         guard picked == nil else { return }
                         picked = option
-                        revealed = true
+                        withAnimation { revealed = true }
                         let right = option == card.translation
                         if right { Haptics.success() } else { Haptics.tap() }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + (right ? 0.7 : 1.6)) { answer(card, correct: right) }
-                    } label: {
-                        Text(option).frame(maxWidth: .infinity).padding(.vertical, 14).padding(.horizontal, 12)
-                            .foregroundStyle(Color.primary)
-                            .background(optionColor(option, card), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.cardStroke, lineWidth: 1) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (right ? 0.8 : 1.8)) { answer(card, correct: right) }
                     }
-                    .buttonStyle(.plain)
                 }
             }
         case .typing:
@@ -141,10 +165,10 @@ struct TrainingView: View {
         }
     }
 
-    private func optionColor(_ option: String, _ card: WordCard) -> Color {
-        guard picked != nil else { return Color.card }
-        if option == card.translation { return Brand.sage.opacity(0.35) }
-        return option == picked ? Color.red.opacity(0.25) : Color.card
+    private func optionState(_ option: String, _ card: WordCard) -> OptionButton.Look {
+        guard picked != nil else { return .idle }
+        if option == card.translation { return .right }
+        return option == picked ? .wrong : .dimmed
     }
 
     private var finish: some View {
