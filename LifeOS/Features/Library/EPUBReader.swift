@@ -78,6 +78,7 @@ private let epubScript = #"""
   window.lifeosClearSelection = function () { var s = window.getSelection(); if (s) { s.removeAllRanges(); } };
 
   window.lifeosApply = function (h) {
+    PACE.dirty = true;
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     var pos = 0, node, targets = [];
     while ((node = walker.nextNode())) {
@@ -102,6 +103,7 @@ private let epubScript = #"""
   };
   window.lifeosApplyAll = function (list) { list.forEach(window.lifeosApply); };
   window.lifeosRemove = function (id) {
+    PACE.dirty = true;
     var spans = document.querySelectorAll('[data-hid="' + id + '"]');
     for (var i = 0; i < spans.length; i++) {
       var span = spans[i], parent = span.parentNode;
@@ -110,6 +112,161 @@ private let epubScript = #"""
       parent.normalize();
     }
   };
+  // Ведущая подсветка. Использует CSS Custom Highlight API: DOM книги не меняется,
+  // поэтому смещения сохранённых выделений остаются верными.
+  var paceStyle = document.createElement('style');
+  head.appendChild(paceStyle);
+  var CJK = '㐀-鿿豈-﫿぀-ヿ';
+  var WORD_RE = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
+  var CJK_RE = new RegExp('[' + CJK + ']');
+  var PACE = { words: null, idx: -1, timer: null, running: false, wpm: 200, dirty: true };
+
+  function paceSupported() { return !!(window.CSS && CSS.highlights && window.Highlight); }
+
+  function paceBuild() {
+    var words = [], offset = 0, node;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentNode ? n.parentNode.nodeName : '';
+        return (p === 'SCRIPT' || p === 'STYLE' || p === 'NOSCRIPT' || p === 'TITLE') ? 2 : 1;
+      }
+    });
+    while ((node = walker.nextNode())) {
+      var text = node.data, m;
+      WORD_RE.lastIndex = 0;
+      while ((m = WORD_RE.exec(text))) {
+        words.push({ node: node, start: m.index, end: m.index + m[0].length, text: m[0], offset: offset + m.index });
+      }
+      offset += text.length;
+    }
+    // После перестройки (DOM менялся из-за выделений) позиция восстанавливается по смещению в тексте.
+    if (PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length) {
+      var target = PACE.words[PACE.idx].offset, found = 0;
+      for (var i = 0; i < words.length; i++) { if (words[i].offset <= target) { found = i; } else { break; } }
+      PACE.idx = found;
+    }
+    PACE.words = words;
+    PACE.dirty = false;
+  }
+
+  function paceRange(w) {
+    var r = document.createRange();
+    r.setStart(w.node, w.start);
+    r.setEnd(w.node, w.end);
+    return r;
+  }
+  function paceRect(i) {
+    var rect = paceRange(PACE.words[i]).getBoundingClientRect();
+    return (rect.width > 0 && rect.height > 0) ? rect : null;
+  }
+  function sameLine(a, b) {
+    return a && b && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < Math.min(a.height, b.height) * 0.6;
+  }
+
+  function paceDuration(w) {
+    var base = 60000 / Math.max(PACE.wpm, 30);
+    var len = w.text.length, f;
+    f = CJK_RE.test(w.text) ? 0.55 : Math.min(1.8, Math.max(0.6, 0.55 + len * 0.075));
+    var last = w.text.charAt(len - 1);
+    if ('.!?…。！？'.indexOf(last) >= 0) { f += 0.9; } else if (',;:—–，；：、)'.indexOf(last) >= 0) { f += 0.35; }
+    return base * f;
+  }
+
+  function paceClear() {
+    if (!paceSupported()) { return; }
+    CSS.highlights.delete('lifeos-pace-line');
+    CSS.highlights.delete('lifeos-pace-word');
+  }
+
+  function pacePaint(i, rect) {
+    var words = PACE.words, first = i, last = i, k;
+    for (k = i - 1; k >= 0 && k > i - 80; k--) {
+      var rk = paceRect(k);
+      if (!rk) { continue; }
+      if (!sameLine(rk, rect)) { break; }
+      first = k;
+    }
+    for (k = i + 1; k < words.length && k < i + 80; k++) {
+      var rn = paceRect(k);
+      if (!rn) { continue; }
+      if (!sameLine(rn, rect)) { break; }
+      last = k;
+    }
+    var line = document.createRange();
+    line.setStart(words[first].node, words[first].start);
+    line.setEnd(words[last].node, words[last].end);
+    CSS.highlights.set('lifeos-pace-line', new Highlight(line));
+    CSS.highlights.set('lifeos-pace-word', new Highlight(paceRange(words[i])));
+
+    // Текущая строка держится в верхней трети экрана.
+    var h = window.innerHeight;
+    if (rect.bottom > h * 0.62 || rect.top < h * 0.12) {
+      window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - h * 0.3), behavior: 'smooth' });
+    }
+  }
+
+  function paceStep() {
+    if (!PACE.running) { return; }
+    if (PACE.dirty || !PACE.words) { paceBuild(); }
+    var words = PACE.words, rect = null;
+    while (PACE.idx < words.length && !(rect = paceRect(PACE.idx))) { PACE.idx++; }
+    if (PACE.idx >= words.length) {
+      PACE.running = false;
+      paceClear();
+      post({ type: 'pace', state: 'end' });
+      return;
+    }
+    pacePaint(PACE.idx, rect);
+    PACE.timer = setTimeout(function () { PACE.idx++; paceStep(); }, paceDuration(words[PACE.idx]));
+  }
+
+  // Первое слово, видимое сверху экрана (слова идут сверху вниз — бинарный поиск).
+  function paceFirstVisible() {
+    var words = PACE.words, lo = 0, hi = words.length - 1, ans = words.length;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1, j = mid, rect = null;
+      while (j <= hi && !(rect = paceRect(j))) { j++; }
+      if (!rect) { hi = mid - 1; continue; }
+      if (rect.bottom > 8) { ans = j; hi = mid - 1; } else { lo = j + 1; }
+    }
+    return ans;
+  }
+
+  window.lifeosPaceStyle = function (lineColor, wordColor) {
+    paceStyle.textContent = '::highlight(lifeos-pace-line){background-color:' + lineColor + ';}' +
+      '::highlight(lifeos-pace-word){background-color:' + wordColor + ';border-radius:3px;}';
+  };
+  window.lifeosPaceStart = function (wpm, fromTop) {
+    if (!paceSupported()) { post({ type: 'pace', state: 'unsupported' }); return; }
+    clearTimeout(PACE.timer);
+    PACE.wpm = wpm;
+    if (PACE.dirty || !PACE.words) { paceBuild(); }
+    if (fromTop) {
+      PACE.idx = 0;
+    } else {
+      // Продолжить с текущего слова, если оно на экране; иначе — с первого видимого.
+      var rect = (PACE.idx >= 0 && PACE.idx < PACE.words.length) ? paceRect(PACE.idx) : null;
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) { PACE.idx = paceFirstVisible(); }
+    }
+    PACE.running = true;
+    post({ type: 'pace', state: 'running' });
+    paceStep();
+  };
+  window.lifeosPacePause = function () {
+    clearTimeout(PACE.timer);
+    if (PACE.running) { PACE.running = false; post({ type: 'pace', state: 'paused' }); }
+  };
+  window.lifeosPaceStop = function () {
+    clearTimeout(PACE.timer);
+    PACE.running = false;
+    paceClear();
+  };
+  window.lifeosPaceSpeed = function (wpm) { PACE.wpm = wpm; };
+  // Касание экрана во время чтения ставит подсветку на паузу (пользователь листает или выделяет).
+  document.addEventListener('touchstart', function () {
+    if (PACE.running) { window.lifeosPacePause(); }
+  }, { passive: true });
+
   document.addEventListener('click', function (e) {
     var el = e.target;
     while (el && el !== document.body) {
@@ -185,6 +342,12 @@ final class EPUBReaderController {
     var selection: EPUBSelection?
     var isLoading = true
     private(set) var isConfigured = false
+    var paceState = PaceState.off
+    var paceUnsupported = false
+    @ObservationIgnored private var paceWPM = 200.0
+    @ObservationIgnored private var paceColor = PaceColor.mint
+    /// Продолжить подсветку с начала следующей главы после её загрузки.
+    @ObservationIgnored private var paceContinueOnLoad = false
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -252,7 +415,37 @@ final class EPUBReaderController {
         self.dark = dark
         self.fontScale = fontScale
         // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
-        run("lifeosSetTheme(\(dark), \(fontScale)); lifeosScrollTo(\(fraction));")
+        // Во время ведущей подсветки прокруткой управляет она сама.
+        let scroll = paceState == .running ? "" : "lifeosScrollTo(\(fraction));"
+        run("lifeosSetTheme(\(dark), \(fontScale)); \(paceStyleScript)\(scroll)")
+    }
+
+    // MARK: Ведущая подсветка
+
+    func paceConfigure(wpm: Double, color: PaceColor) {
+        paceWPM = wpm
+        paceColor = color
+        run(paceStyleScript + "lifeosPaceSpeed(\(wpm));")
+    }
+
+    func paceStart() {
+        guard !isLoading else { return }
+        clearSelection()
+        run(paceStyleScript + "lifeosPaceStart(\(paceWPM), false);")
+    }
+
+    func pacePause() {
+        run("lifeosPacePause();")
+    }
+
+    func paceStop() {
+        paceContinueOnLoad = false
+        paceState = .off
+        run("lifeosPaceStop();")
+    }
+
+    private var paceStyleScript: String {
+        "lifeosPaceStyle(\(Self.quote(paceColor.lineCSS(dark: dark))), \(Self.quote(paceColor.wordCSS(dark: dark))));"
     }
 
     func apply(_ highlight: Highlight) {
@@ -280,6 +473,13 @@ final class EPUBReaderController {
         case .anchor(let name): script += "lifeosScrollToAnchor(\(Self.quote(name)));"
         }
         script += "lifeosReport();"
+        script += paceStyleScript
+        if paceContinueOnLoad {
+            paceContinueOnLoad = false
+            script += "lifeosPaceStart(\(paceWPM), true);"
+        } else if paceState != .off {
+            paceState = .off
+        }
         isLoading = false
         run(script)
     }
@@ -301,6 +501,23 @@ final class EPUBReaderController {
             }
         case "tap":
             if let id = (body["id"] as? String).flatMap(UUID.init(uuidString:)) { onTapHighlight?(id) }
+        case "pace":
+            switch body["state"] as? String {
+            case "running": paceState = .running
+            case "paused": paceState = .paused
+            case "unsupported":
+                paceState = .off
+                paceUnsupported = true
+            case "end":
+                // Глава дочитана — переходим к следующей и продолжаем с её начала.
+                if spineIndex < chapterCount - 1 {
+                    paceContinueOnLoad = true
+                    open(spineIndex + 1)
+                } else {
+                    paceState = .off
+                }
+            default: break
+            }
         default:
             break
         }
@@ -356,6 +573,9 @@ struct EPUBReaderView: View {
     @State private var controller = EPUBReaderController()
     @State private var showPanel = false
     @State private var editing: Highlight?
+    @AppStorage("paceSpeed") private var paceSpeed = 1.0
+    @AppStorage("paceColor") private var paceColorKey = PaceColor.mint.rawValue
+    @AppStorage("paceBaseWPM") private var paceBase = PaceSettings.defaultBase
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.spineIndex == controller.spineIndex && abs($0.scroll - controller.fraction) < 0.02 }
@@ -366,6 +586,14 @@ struct EPUBReaderView: View {
             Color(.systemBackground).ignoresSafeArea()
             EPUBWebView(webView: controller.webView)
             if controller.isLoading { ProgressView() }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if controller.paceState == .off, controller.selection == nil, !controller.isLoading {
+                PaceStartButton { controller.paceStart() }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 12)
+                    .transition(.scale.combined(with: .opacity))
+            }
         }
         .navigationTitle(controller.chapterTitle.isEmpty ? book.title : controller.chapterTitle)
         .toolbar {
@@ -387,7 +615,12 @@ struct EPUBReaderView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if controller.selection != nil {
+            if controller.paceState != .off {
+                PaceBar(state: controller.paceState, speed: $paceSpeed, colorKey: $paceColorKey, baseWPM: $paceBase,
+                        onToggle: { controller.paceState == .running ? controller.pacePause() : controller.paceStart() },
+                        onStop: { controller.paceStop() })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if controller.selection != nil {
                 SelectionBar(onHighlight: { makeHighlight(color: $0) },
                              onQuote: { makeHighlight(color: "yellow", favorite: true) },
                              onComment: { makeHighlight(color: "yellow", edit: true) },
@@ -400,6 +633,12 @@ struct EPUBReaderView: View {
             }
         }
         .animation(.spring(duration: 0.3), value: controller.selection != nil)
+        .animation(.spring(duration: 0.3), value: controller.paceState)
+        .alert("Ведущая подсветка недоступна", isPresented: $controller.paceUnsupported) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Для неё нужна iOS 18 или новее.")
+        }
         .sheet(isPresented: $showPanel) {
             ReaderPanel(book: book,
                         toc: manifest.toc.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
@@ -419,7 +658,18 @@ struct EPUBReaderView: View {
                            })
         }
         .onAppear(perform: start)
-        .onDisappear { controller.teardown() }
+        .onDisappear {
+            controller.paceStop()
+            UIApplication.shared.isIdleTimerDisabled = false
+            controller.teardown()
+        }
+        .onChange(of: controller.paceState) { _, state in
+            // Пока идёт подсветка, экран не гаснет.
+            UIApplication.shared.isIdleTimerDisabled = state == .running
+        }
+        .onChange(of: paceSpeed) { _, _ in configurePace() }
+        .onChange(of: paceBase) { _, _ in configurePace() }
+        .onChange(of: paceColorKey) { _, _ in configurePace() }
         .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
         .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
         .onChange(of: controller.fraction) { _, _ in savePosition() }
@@ -452,9 +702,14 @@ struct EPUBReaderView: View {
         .background(.bar)
     }
 
+    private func configurePace() {
+        controller.paceConfigure(wpm: Double(paceBase) * paceSpeed, color: PaceColor(rawValue: paceColorKey) ?? .mint)
+    }
+
     private func start() {
         guard !controller.isConfigured else { return }
         controller.configure(root: book.contentURL, manifest: manifest, dark: colorScheme == .dark, fontScale: fontScale)
+        configurePace()
         controller.highlightsProvider = { index in
             book.highlightList.filter { $0.pageIndex < 0 && $0.spineIndex == index }
         }
