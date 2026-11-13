@@ -346,7 +346,9 @@ struct SwipeSession: Identifiable {
 struct WordFolderDetailView: View {
     let folderID: UUID
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
     @Query private var cards: [WordCard]
+    @State private var newCard: WordCard?
     @State private var editing = false
     @State private var importing = false
     @State private var confirmDelete = false
@@ -371,19 +373,32 @@ struct WordFolderDetailView: View {
             .listRowBackground(Color.clear)
 
             Section {
-                Button { importing = true } label: {
-                    Label("Добавить слова списком", systemImage: "text.badge.plus")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .foregroundStyle(Brand.cream)
-                        .background(Brand.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                HStack(spacing: 10) {
+                    Button(action: addWord) {
+                        Label("Слово", systemImage: "plus")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .foregroundStyle(.white)
+                            .background(Brand.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.borderless)
+                    Button { importing = true } label: {
+                        Label("Списком", systemImage: "text.badge.plus")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .foregroundStyle(Brand.cream)
+                            .background(Brand.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             } footer: {
-                Text("Строки «# Тема» в тексте создадут отдельные наборы в этой папке.")
+                Text(decks.isEmpty
+                     ? "Слово попадёт в новый набор «\(folder?.name ?? "")» в этой папке. Строки «# Тема» в списке создадут отдельные наборы."
+                     : "Строки «# Тема» в списке создадут отдельные наборы в этой папке.")
             }
 
             Section {
@@ -415,6 +430,11 @@ struct WordFolderDetailView: View {
             }
         }
         .navigationDestination(item: $openDeck) { DeckDetailView(deckName: $0) }
+        .sheet(item: $newCard) { card in
+            NavigationStack {
+                CardEditorView(card: card, decks: DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty }, initialFolder: folderID)
+            }
+        }
         .sheet(isPresented: $editing) { WordFolderEditor(folder: folder) }
         .sheet(isPresented: $importing) { WordsImportView(folderID: folderID) }
         .confirmationDialog("Удалить папку?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -425,6 +445,14 @@ struct WordFolderDetailView: View {
         } message: {
             Text("Наборы и слова останутся в разделе «Слова».")
         }
+    }
+}
+
+extension WordFolderDetailView {
+    fileprivate func addWord() {
+        let card = WordCard()
+        context.insert(card)
+        newCard = card
     }
 }
 

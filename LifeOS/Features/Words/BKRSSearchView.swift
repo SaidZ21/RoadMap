@@ -12,8 +12,7 @@ struct BKRSSearchView: View {
     @State private var query = ""
     @State private var phase: Phase = .idle
     @State private var translation = ""
-    @State private var deck = ""
-    @State private var newDeck = ""
+    @State private var destination = WordDestination()
     @State private var addedWord: String?
     @State private var started = false
     @FocusState private var searchFocused: Bool
@@ -27,7 +26,6 @@ struct BKRSSearchView: View {
         case failed(String)
     }
 
-    private static let newDeckTag = "\u{1}new"
     private var decks: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
 
     var body: some View {
@@ -49,7 +47,7 @@ struct BKRSSearchView: View {
             .onAppear {
                 guard !started else { return }
                 started = true
-                deck = decks.contains(lastDeck) ? lastDeck : ""
+                destination = .of(deck: decks.contains(lastDeck) ? lastDeck : "")
                 let preset = initialQuery.isEmpty ? (UserDefaults.standard.string(forKey: "bkrsQuery") ?? "") : initialQuery
                 if preset.isEmpty {
                     searchFocused = true
@@ -177,19 +175,10 @@ struct BKRSSearchView: View {
                     .lineLimit(1...3)
                     .padding(12)
                     .background(Color.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Picker("Набор", selection: $deck) {
-                    Text("Без набора").tag("")
-                    ForEach(decks, id: \.self) { Text($0).tag($0) }
-                    Text("Новый набор…").tag(Self.newDeckTag)
-                }
-                if deck == Self.newDeckTag {
-                    TextField("Название набора", text: $newDeck)
-                        .padding(12)
-                        .background(Color.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
+                WordDestinationPicker(destination: $destination, decks: decks)
                 Button(existing == nil ? "Добавить в слова" : "Обновить слово") { add(entry, existing: existing) }
                     .buttonStyle(GradientButtonStyle())
-                    .disabled(translation.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(translation.trimmingCharacters(in: .whitespaces).isEmpty || !destination.isValid)
             }
         }
         .card()
@@ -258,9 +247,7 @@ struct BKRSSearchView: View {
         .accessibilityHint("Открыть статью слова")
     }
 
-    private var chosenDeck: String {
-        deck == Self.newDeckTag ? newDeck.trimmingCharacters(in: .whitespaces) : deck
-    }
+    private var chosenDeck: String { destination.resolvedDeck }
 
     private func relatedChips(_ words: [String]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], alignment: .leading, spacing: 8) {
@@ -313,8 +300,8 @@ struct BKRSSearchView: View {
         card.pinyin = entry.pinyin
         card.translation = translation.trimmingCharacters(in: .whitespacesAndNewlines)
         if card.note.isEmpty { card.note = entry.meaningText }
-        if existing == nil || !chosenDeck.isEmpty { card.deck = chosenDeck }
         if existing == nil { context.insert(card) }
+        if existing == nil || !chosenDeck.isEmpty { destination.apply(to: [card]) }
         lastDeck = chosenDeck
         try? context.save()
         addedWord = entry.headword

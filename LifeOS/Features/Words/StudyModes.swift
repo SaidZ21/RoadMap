@@ -61,7 +61,7 @@ enum AnswerCheck {
 }
 
 /// Крупная подсказка-вопрос: иероглифы (или слово) и кнопка озвучки.
-private struct PromptCard: View {
+struct PromptCard: View {
     let title: String
     let text: String
     var subtitle: String?
@@ -91,7 +91,7 @@ private struct PromptCard: View {
     }
 }
 
-private struct OptionButton: View {
+struct OptionButton: View {
     enum Look { case idle, right, wrong, dimmed }
     let text: String
     let state: Look

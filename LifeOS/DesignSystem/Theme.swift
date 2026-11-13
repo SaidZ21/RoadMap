@@ -279,7 +279,9 @@ struct EmptyStateView: View {
             }
         }
         .padding(32)
-        .frame(maxWidth: .infinity)
+        // Во весь экран: иначе фон экрана, наложенный на контейнер с пустым состоянием,
+        // покрывает только его полосу, а сверху и снизу остаётся чёрное.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
