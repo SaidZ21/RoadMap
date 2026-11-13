@@ -276,6 +276,7 @@ struct WordsImportView: View {
     private func pill(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
+                .labelStyle(.titleAndIcon)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .fixedSize()

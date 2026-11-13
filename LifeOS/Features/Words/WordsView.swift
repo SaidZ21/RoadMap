@@ -124,6 +124,7 @@ struct WordsView: View {
                 Button { route = .deck(deck.name) } label: {
                     DeckRow(deck: deck, folderName: folderStore.folder(of: deck.name)?.name)
                 }
+                .buttonStyle(.plain)
                 .cardRow()
             }
             Button { importing = true } label: {

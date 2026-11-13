@@ -368,6 +368,7 @@ struct WordFolderDetailView: View {
                 }
                 ForEach(decks) { deck in
                     Button { openDeck = deck.name } label: { DeckRow(deck: deck) }
+                        .buttonStyle(.plain)
                         .cardRow()
                         .swipeActions {
                             Button("Убрать", systemImage: "folder.badge.minus") { store.move(deck: deck.name, to: nil) }
