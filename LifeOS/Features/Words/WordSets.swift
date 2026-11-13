@@ -1,0 +1,454 @@
+import SwiftUI
+import SwiftData
+
+/// Сводка по набору (колоде) для списков.
+struct DeckSummary: Identifiable, Hashable {
+    let name: String
+    let total: Int
+    let learned: Int
+    let learning: Int
+    var id: String { name }
+    var newCount: Int { total - learned - learning }
+    var title: String { name.isEmpty ? "Без набора" : name }
+
+    static func make(_ cards: [WordCard]) -> [DeckSummary] {
+        let groups = Dictionary(grouping: cards.filter { !$0.isBlank }, by: \.deck)
+        return groups.map { name, list in
+            DeckSummary(name: name, total: list.count,
+                        learned: list.filter(\.isLearned).count,
+                        learning: list.filter { $0.box > 0 && !$0.isLearned }.count)
+        }
+        .sorted { lhs, rhs in
+            if lhs.name.isEmpty != rhs.name.isEmpty { return !lhs.name.isEmpty }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+}
+
+/// До 20 карточек: сначала те, что пора повторить, затем остальные невыученные.
+func trainingSession(_ pool: [WordCard]) -> [WordCard] {
+    let usable = pool.filter { !$0.isBlank }
+    let dueNow = usable.filter { $0.isDue && !$0.isLearned }.shuffled()
+    let rest = usable.filter { !($0.isDue && !$0.isLearned) }.shuffled()
+    return Array((dueNow + rest).prefix(20))
+}
+
+// MARK: Строки и плитки
+
+struct DeckRow: View {
+    let deck: DeckSummary
+    var folderName: String?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(deck.title).font(.headline).foregroundStyle(Color.primary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("\(deck.total) сл.")
+                    Text("·")
+                    Text("выучено \(deck.learned)")
+                    if let folderName {
+                        Text("·")
+                        Label(folderName, systemImage: "folder")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                DeckProgressBar(deck: deck)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+struct DeckProgressBar: View {
+    let deck: DeckSummary
+
+    var body: some View {
+        let total = CGFloat(max(deck.total, 1))
+        GeometryReader { geo in
+            HStack(spacing: 2) {
+                if deck.learned > 0 { Capsule().fill(Brand.sage).frame(width: geo.size.width * CGFloat(deck.learned) / total) }
+                if deck.learning > 0 { Capsule().fill(Brand.accent).frame(width: geo.size.width * CGFloat(deck.learning) / total) }
+                Capsule().fill(Color.cardStroke)
+            }
+        }
+        .frame(height: 5)
+        .accessibilityElement()
+        .accessibilityLabel("Выучено \(deck.learned) из \(deck.total)")
+    }
+}
+
+struct FolderTile: View {
+    let folder: WordFolder
+    let wordCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            IconBadge(symbol: folder.symbol, color: Palette.color(folder.colorKey), size: 38)
+            Text(folder.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text("\(folder.decks.count) наб. · \(wordCount) сл.").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(width: 122, height: 112, alignment: .topLeading)
+        .card(padding: 14, radius: 20)
+    }
+}
+
+struct NewFolderTile: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "folder.badge.plus").font(.title2)
+            Text("Папка").font(.subheadline.weight(.medium))
+        }
+        .foregroundStyle(Brand.accent)
+        .frame(width: 96, height: 140)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .strokeBorder(Brand.accent.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+    }
+}
+
+// MARK: Набор
+
+struct DeckDetailView: View {
+    let deckName: String
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \WordCard.createdAt) private var allCards: [WordCard]
+    @State private var name: String
+    @State private var editing: WordCard?
+    @State private var importing = false
+    @State private var swipe: SwipeSession?
+    @State private var training: TrainingMode?
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var confirmDelete = false
+    @State private var demoHandled = false
+    private var folders: WordFolderStore { WordFolderStore.shared }
+
+    init(deckName: String) {
+        self.deckName = deckName
+        _name = State(initialValue: deckName)
+    }
+
+    private var cards: [WordCard] { allCards.filter { $0.deck == name && !$0.isBlank } }
+    private var summary: DeckSummary { DeckSummary.make(cards).first ?? DeckSummary(name: name, total: 0, learned: 0, learning: 0) }
+    private var title: String { name.isEmpty ? "Без набора" : name }
+
+    var body: some View {
+        List {
+            Section { header }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            Section { actions }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            Section {
+                ForEach(cards) { card in
+                    Button { editing = card } label: { WordRow(card: card) }
+                        .cardRow()
+                        .swipeActions {
+                            Button("Удалить", role: .destructive) { context.delete(card) }
+                        }
+                }
+            } header: {
+                Text("Слова · \(cards.count)")
+            }
+        }
+        .screenBackground()
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { menu }
+        .sheet(item: $editing) { card in
+            NavigationStack { CardEditorView(card: card, decks: DeckSummary.make(allCards).map(\.name).filter { !$0.isEmpty }) }
+        }
+        .sheet(isPresented: $importing) { WordsImportView(targetDeck: name) }
+        .fullScreenCover(item: $swipe) { session in
+            SwipeCardsView(title: title, cards: session.cards)
+        }
+        .fullScreenCover(item: $training) { mode in
+            TrainingView(mode: mode, cards: trainingSession(cards))
+        }
+        .alert("Название набора", isPresented: $renaming) {
+            TextField("Название", text: $newName)
+            Button("Отмена", role: .cancel) {}
+            Button("Сохранить") { rename() }
+        }
+        .confirmationDialog("Удалить набор «\(title)» и все его слова (\(cards.count))?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                for card in cards { context.delete(card) }
+                folders.move(deck: name, to: nil)
+                try? context.save()
+                dismiss()
+            }
+        }
+        .onAppear {
+            guard !demoHandled else { return }
+            demoHandled = true
+            if UserDefaults.standard.string(forKey: "wordsScreen") == "swipe" { swipe = SwipeSession(cards: cards) }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.title2.weight(.bold))
+                if let folder = folders.folder(of: name) {
+                    Label(folder.name, systemImage: "folder").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 0) {
+                stat(summary.learned, "Выучено", Brand.sage)
+                stat(summary.learning, "Учу", Brand.accent)
+                stat(summary.newCount, "Новые", .secondary)
+            }
+            DeckProgressBar(deck: summary)
+        }
+        .card(padding: 18)
+        .padding(.vertical, 4)
+    }
+
+    private func stat(_ value: Int, _ title: String, _ color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(value)").font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(color)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            Button {
+                swipe = SwipeSession(cards: cards)
+            } label: {
+                Label("Карточки", systemImage: "rectangle.on.rectangle.angled")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .foregroundStyle(Brand.cream)
+                    .background(Brand.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.borderless)
+            .disabled(cards.isEmpty)
+
+            HStack(spacing: 10) {
+                small("Выбор", "square.grid.2x2") { training = .choice }
+                small("Пиньинь", "keyboard") { training = .typing }
+                small("Списком", "text.badge.plus") { importing = true }
+                small("Слово", "plus") { addWord() }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func small(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.title3)
+                Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .foregroundStyle(Brand.accent)
+            .card(padding: 0, radius: 16)
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Переименовать", systemImage: "pencil") {
+                newName = name
+                renaming = true
+            }
+            Menu {
+                Button("Без папки") { folders.move(deck: name, to: nil) }
+                ForEach(folders.folders) { folder in
+                    Button(folder.name, systemImage: folders.folder(of: name)?.id == folder.id ? "checkmark" : folder.symbol) {
+                        folders.move(deck: name, to: folder.id)
+                    }
+                }
+            } label: {
+                Label("Папка", systemImage: "folder")
+            }
+            ShareLink(item: cards.map { "\($0.hanzi)\t\($0.pinyin)\t\($0.translation)" }.joined(separator: "\n")) {
+                Label("Поделиться как текст", systemImage: "square.and.arrow.up")
+            }
+            Button("Начать учить заново", systemImage: "arrow.counterclockwise") {
+                for card in cards {
+                    card.box = 0
+                    card.dueAt = Date()
+                }
+            }
+            Button("Удалить набор", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+    }
+
+    private func addWord() {
+        let card = WordCard(deck: name)
+        context.insert(card)
+        editing = card
+    }
+
+    private func rename() {
+        let value = newName.trimmingCharacters(in: .whitespaces)
+        guard !value.isEmpty, value != name else { return }
+        for card in cards { card.deck = value }
+        folders.rename(deck: name, to: value)
+        try? context.save()
+        name = value
+    }
+}
+
+/// Обёртка, чтобы показать полноэкранную тренировку по списку карточек.
+struct SwipeSession: Identifiable {
+    let id = UUID()
+    let cards: [WordCard]
+}
+
+// MARK: Папка
+
+struct WordFolderDetailView: View {
+    let folderID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @Query private var cards: [WordCard]
+    @State private var editing = false
+    @State private var importing = false
+    @State private var confirmDelete = false
+    @State private var openDeck: String?
+    private var store: WordFolderStore { WordFolderStore.shared }
+
+    var body: some View {
+        let folder = store.folder(id: folderID)
+        let decks = DeckSummary.make(cards).filter { folder?.decks.contains($0.name) == true }
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    IconBadge(symbol: folder?.symbol ?? "folder", color: Palette.color(folder?.colorKey ?? "red"), size: 48)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(folder?.name ?? "").font(.title2.weight(.bold))
+                        Text("\(decks.count) наборов · \(decks.reduce(0) { $0 + $1.total }) слов")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .listRowBackground(Color.clear)
+
+            Section {
+                Button { importing = true } label: {
+                    Label("Добавить слова списком", systemImage: "text.badge.plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .foregroundStyle(Brand.cream)
+                        .background(Brand.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.borderless)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            } footer: {
+                Text("Строки «# Тема» в тексте создадут отдельные наборы в этой папке.")
+            }
+
+            Section {
+                if decks.isEmpty {
+                    Text("В папке пока нет наборов.").foregroundStyle(.secondary)
+                }
+                ForEach(decks) { deck in
+                    Button { openDeck = deck.name } label: { DeckRow(deck: deck) }
+                        .cardRow()
+                        .swipeActions {
+                            Button("Убрать", systemImage: "folder.badge.minus") { store.move(deck: deck.name, to: nil) }
+                                .tint(Brand.accent)
+                        }
+                }
+            } header: {
+                Text("Наборы")
+            }
+        }
+        .screenBackground()
+        .navigationTitle(folder?.name ?? "Папка")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu {
+                Button("Изменить папку", systemImage: "pencil") { editing = true }
+                Button("Удалить папку", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+        .navigationDestination(item: $openDeck) { DeckDetailView(deckName: $0) }
+        .sheet(isPresented: $editing) { WordFolderEditor(folder: folder) }
+        .sheet(isPresented: $importing) { WordsImportView(folderID: folderID) }
+        .confirmationDialog("Удалить папку?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Удалить папку", role: .destructive) {
+                store.delete(folderID)
+                dismiss()
+            }
+        } message: {
+            Text("Наборы и слова останутся в разделе «Слова».")
+        }
+    }
+}
+
+struct WordFolderEditor: View {
+    let folder: WordFolder?
+    var onCreate: ((WordFolder) -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var colorKey = "red"
+    @State private var symbol = "folder"
+
+    private static let symbols = ["folder", "character.book.closed", "graduationcap", "book", "globe", "airplane",
+                                  "fork.knife", "house", "briefcase", "heart", "brain.head.profile", "star"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section { TextField("Название, например «HSK 1»", text: $name) }
+                Section("Цвет") { ColorPickerRow(selection: $colorKey) }
+                Section("Значок") { SymbolPickerRow(selection: $symbol, symbols: Self.symbols, color: Palette.color(colorKey)) }
+            }
+            .screenBackground()
+            .navigationTitle(folder == nil ? "Новая папка" : "Папка")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово", action: save)
+                        .fontWeight(.semibold)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                guard let folder else { return }
+                name = folder.name
+                colorKey = folder.colorKey
+                symbol = folder.symbol
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() {
+        var value = folder ?? WordFolder(name: "")
+        value.name = name.trimmingCharacters(in: .whitespaces)
+        value.colorKey = colorKey
+        value.symbol = symbol
+        WordFolderStore.shared.upsert(value)
+        dismiss()
+        if folder == nil { onCreate?(value) }
+    }
+}

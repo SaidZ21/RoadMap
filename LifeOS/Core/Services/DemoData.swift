@@ -188,14 +188,23 @@ enum DemoData {
         }
 
         if let words = AppStores.words?.mainContext, DataService.all(WordCard.self, words).isEmpty {
-            let demo: [(String, String, String)] = [
-                ("你好", "nǐ hǎo", "привет"), ("谢谢", "xièxie", "спасибо"), ("书", "shū", "книга"),
-                ("学习", "xuéxí", "учиться"), ("朋友", "péngyou", "друг"), ("今天", "jīntiān", "сегодня")
+            let demo: [(String, String, String, String)] = [
+                ("你好", "nǐ hǎo", "привет", "Приветствия"), ("谢谢", "xièxie", "спасибо", "Приветствия"),
+                ("再见", "zàijiàn", "до свидания", "Приветствия"), ("对不起", "duìbuqǐ", "извините", "Приветствия"),
+                ("没关系", "méi guānxi", "ничего страшного", "Приветствия"),
+                ("米饭", "mǐfàn", "варёный рис", "Еда"), ("茶", "chá", "чай", "Еда"), ("水", "shuǐ", "вода", "Еда"),
+                ("书", "shū", "книга", "Учёба"), ("学习", "xuéxí", "учиться", "Учёба"), ("朋友", "péngyou", "друг", "Учёба"),
+                ("今天", "jīntiān", "сегодня", "Учёба")
             ]
             for (index, item) in demo.enumerated() {
-                let card = WordCard(hanzi: item.0, pinyin: item.1, translation: item.2, deck: "HSK 1")
-                card.box = index % 4
+                let card = WordCard(hanzi: item.0, pinyin: item.1, translation: item.2, deck: item.3)
+                card.box = [6, 3, 0, 1, 6, 0][index % 6]
                 words.insert(card)
+            }
+            if WordFolderStore.shared.folders.isEmpty {
+                WordFolderStore.shared.upsert(WordFolder(name: "HSK 1", colorKey: "red", symbol: "character.book.closed",
+                                                         decks: ["Приветствия", "Еда"]))
+                WordFolderStore.shared.upsert(WordFolder(name: "Для книг", colorKey: "brown", symbol: "book", decks: ["Учёба"]))
             }
             words.insert(StudyText(title: "我的朋友", body: "今天我和朋友一起学习。我们喜欢看书。谢谢你！"))
             try? words.save()
