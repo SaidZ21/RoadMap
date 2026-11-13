@@ -129,6 +129,8 @@ jobs:
           launch -startTab 1; shot 02-library
           launch -startTab 2; shot 03-words
           launch -startTab 2 -wordsScreen import; sleep 2; shot 03a-words-import
+          launch -startTab 2 -wordsScreen bkrs -bkrsQuery 学习; sleep 12; shot 03i-words-bkrs-found
+          launch -startTab 2 -wordsScreen bkrs -bkrsQuery привет; sleep 12; shot 03j-words-bkrs-russian
           launch -startTab 2 -wordsScreen folder; sleep 1; shot 03b-words-folder
           launch -startTab 2 -wordsScreen deck; sleep 1; shot 03c-words-set
           launch -startTab 2 -wordsScreen swipe; sleep 2; shot 03d-words-cards
