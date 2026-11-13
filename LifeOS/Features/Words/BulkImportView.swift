@@ -271,6 +271,8 @@ struct BulkImportView: View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Color(.tertiarySystemFill), in: Capsule())
         }

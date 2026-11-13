@@ -111,7 +111,6 @@ struct SetDetailView: View {
                 smallAction("Слово", "plus") { addingCard = true }
             }
         }
-        .padding(.horizontal, 20)
         .padding(.vertical, 4)
     }
 
@@ -135,7 +134,6 @@ struct SetDetailView: View {
                 }
                 chip("Отмеченные", "star.fill", .starred, .yellow)
             }
-            .padding(.horizontal, 20)
             .padding(.vertical, 4)
         }
     }
@@ -182,9 +180,10 @@ private struct SetHeader: View {
                     Text(set.detail).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 8) {
-                Label("\(StudyLanguage.title(set.termLanguage)) → \(StudyLanguage.title(set.definitionLanguage))",
+            HStack(spacing: 14) {
+                Label("\(StudyLanguage.short(set.termLanguage)) → \(StudyLanguage.short(set.definitionLanguage))",
                       systemImage: "speaker.wave.2")
+                    .fixedSize()
                 ForEach(set.folderList) { folder in
                     Label(folder.displayName, systemImage: "folder")
                 }
@@ -206,7 +205,6 @@ private struct SetHeader: View {
             MasteryBar(set: set)
         }
         .card()
-        .padding(.horizontal, 20)
     }
 }
 
