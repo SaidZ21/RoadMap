@@ -360,7 +360,7 @@ struct CardEditorView: View {
                     transcription = card.transcription
                     definition = card.definition
                     example = card.example
-                } else {
+                } else if !DemoMode.isActive {
                     focus = .term
                 }
             }

@@ -316,8 +316,11 @@ private struct FlipCard: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.card)
+                .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+        )
     }
 
     @ViewBuilder

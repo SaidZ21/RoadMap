@@ -91,7 +91,6 @@ struct StudySetsHomeView: View {
                             Button { newFolder = true } label: { NewFolderTile() }
                                 .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 20)
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -167,7 +166,6 @@ struct StudySummaryCard: View {
             Spacer(minLength: 0)
         }
         .card()
-        .padding(.horizontal, 20)
     }
 
     private func stat(_ value: Int, _ title: String, _ color: Color) -> some View {
@@ -186,6 +184,7 @@ struct FolderTile: View {
             IconBadge(symbol: folder.symbol, color: Palette.color(folder.colorKey), size: 38)
             Text(folder.displayName).font(.subheadline.weight(.semibold)).lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text("\(folder.setList.count) наб. · \(folder.cardCount) сл.")
                 .font(.caption).foregroundStyle(.secondary)
