@@ -461,7 +461,13 @@ struct QuickWordSheet: View {
                     translation = BKRSService.shortMeaning(entry.meaningText)
                     fullMeaning = entry.meaningText
                     lookup = .idle
-                case .notFound:
+                case .matches(.wordByWord, let parts, _, let url):
+                    let entry = BKRSService.phraseEntry(hanzi, from: parts, sourceURL: url)
+                    if !entry.pinyin.isEmpty { pinyin = entry.pinyin }
+                    translation = parts.map { BKRSService.shortMeaning($0.meaning) }.filter { !$0.isEmpty }.joined(separator: " + ")
+                    fullMeaning = entry.meaningText
+                    lookup = .idle
+                case .matches, .notFound:
                     lookup = .failed("В БКРС нет такого слова — впишите перевод сами.")
                 }
             } catch {

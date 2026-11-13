@@ -22,6 +22,7 @@ struct BKRSSearchView: View {
         case idle
         case loading
         case found(BKRSService.Entry, related: [String])
+        case matches(BKRSService.MatchKind, [BKRSService.Match], related: [String], phrase: BKRSService.Entry?)
         case notFound(related: [String])
         case failed(String)
     }
@@ -104,6 +105,8 @@ struct BKRSSearchView: View {
                 }
             }
             .card()
+        case .matches(let kind, let items, let related, let phrase):
+            matchesContent(kind, items, related: related, phrase: phrase)
         case .notFound(let related):
             VStack(alignment: .leading, spacing: 12) {
                 Text("Такого слова в словаре нет").font(.headline)
@@ -115,7 +118,12 @@ struct BKRSSearchView: View {
             .card()
         case .found(let entry, let related):
             entryCard(entry)
-            addCard(entry)
+            if entry.isChinese {
+                addCard(entry)
+            } else if !entry.chinese.isEmpty {
+                matchesCard(title: "По-китайски", subtitle: "Нажмите на слово, чтобы открыть его статью и добавить в карточки.",
+                            items: entry.chinese)
+            }
             if !related.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Похожие слова").font(.headline)
@@ -187,6 +195,69 @@ struct BKRSSearchView: View {
         .card()
     }
 
+    @ViewBuilder
+    private func matchesContent(_ kind: BKRSService.MatchKind, _ items: [BKRSService.Match],
+                                related: [String], phrase: BKRSService.Entry?) -> some View {
+        switch kind {
+        case .chineseForRussian:
+            matchesCard(title: "«\(query)» по-китайски",
+                        subtitle: "Отдельной статьи нет — вот китайские слова, в переводе которых это встречается. Нажмите на слово, чтобы открыть статью и добавить в карточки.",
+                        items: items)
+        case .wordByWord:
+            matchesCard(title: "Пословный перевод",
+                        subtitle: "Фразы целиком в словаре нет — перевод по частям. Нажмите на часть, чтобы открыть её статью.",
+                        items: items)
+            if let phrase { addCard(phrase) }
+        }
+        if !related.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Похожие слова").font(.headline)
+                relatedChips(related)
+            }
+            .card()
+        }
+    }
+
+    /// Список китайских слов: иероглифы, пиньинь, перевод; нажатие открывает статью слова.
+    private func matchesCard(title: String, subtitle: String, items: [BKRSService.Match]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+            ForEach(items) { item in
+                Divider()
+                matchRow(item)
+            }
+        }
+        .card()
+    }
+
+    private func matchRow(_ item: BKRSService.Match) -> some View {
+        Button {
+            query = item.hanzi
+            search(item.hanzi)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.hanzi).font(.title3.weight(.medium)).foregroundStyle(Color.primary)
+                    if !item.pinyin.isEmpty {
+                        Text(item.pinyin).font(.subheadline).foregroundStyle(Brand.accent)
+                    }
+                }
+                .frame(minWidth: 64, alignment: .leading)
+                if !item.meaning.isEmpty {
+                    Text(item.meaning).font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.hanzi) \(item.pinyin) \(item.meaning)")
+        .accessibilityHint("Открыть статью слова")
+    }
+
     private var chosenDeck: String {
         deck == Self.newDeckTag ? newDeck.trimmingCharacters(in: .whitespaces) : deck
     }
@@ -217,8 +288,17 @@ struct BKRSSearchView: View {
             do {
                 switch try await BKRSService.search(trimmed) {
                 case .found(let entry, let related):
-                    translation = BKRSService.shortMeaning(entry.meaningText)
+                    translation = entry.isChinese ? BKRSService.shortMeaning(entry.meaningText) : ""
                     phase = .found(entry, related: related)
+                case .matches(let kind, let items, let related, let url):
+                    // Китайскую фразу без статьи тоже можно добавить: пиньинь и перевод собираются по частям.
+                    var phrase: BKRSService.Entry?
+                    if kind == .wordByWord, Chinese.containsHanzi(trimmed) {
+                        let entry = BKRSService.phraseEntry(trimmed, from: items, sourceURL: url)
+                        translation = BKRSService.shortMeaning(entry.meaningText)
+                        phrase = entry
+                    }
+                    phase = .matches(kind, items, related: related, phrase: phrase)
                 case .notFound(let related):
                     phase = .notFound(related: related)
                 }
@@ -243,6 +323,13 @@ struct BKRSSearchView: View {
 }
 
 extension BKRSService {
+    /// Статья для фразы, которой нет в словаре целиком: пиньинь и перевод частей.
+    static func phraseEntry(_ phrase: String, from parts: [Match], sourceURL: URL) -> Entry {
+        let pinyin = parts.map(\.pinyin).filter { !$0.isEmpty }.joined(separator: " ")
+        let meaning = parts.map { "\($0.hanzi): \(shortMeaning($0.meaning))" }.joined(separator: "\n")
+        return Entry(headword: phrase, pinyin: pinyin, meaningHTML: "", meaningText: meaning, sourceURL: sourceURL)
+    }
+
     /// Короткий перевод для карточки: первые значения статьи без нумерации и помет, до ~60 символов.
     static func shortMeaning(_ text: String) -> String {
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
