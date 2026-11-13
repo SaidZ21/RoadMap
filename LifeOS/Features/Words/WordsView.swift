@@ -17,6 +17,7 @@ struct WordsView: View {
     @State private var editing: WordCard?
     @State private var training: TrainingMode?
     @State private var importing = false
+    @State private var searchingBKRS = false
     @State private var newFolder = false
     @State private var route: WordsRoute?
     @State private var demoHandled = false
@@ -56,7 +57,12 @@ struct WordsView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    Button { searchingBKRS = true } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Найти слово в БКРС")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        Button("Найти в словаре БКРС", systemImage: "magnifyingglass") { searchingBKRS = true }
                         Button("Добавить списком", systemImage: "text.badge.plus") { importing = true }
                         Button("Одно слово", systemImage: "plus") { add() }
                         Button("Новая папка", systemImage: "folder.badge.plus") { newFolder = true }
@@ -73,6 +79,7 @@ struct WordsView: View {
                 TrainingView(mode: mode, cards: sessionCards())
             }
             .sheet(isPresented: $importing) { WordsImportView() }
+            .sheet(isPresented: $searchingBKRS) { BKRSSearchView() }
             .sheet(isPresented: $newFolder) { WordFolderEditor(folder: nil) { route = .folder($0.id) } }
             .navigationDestination(item: $route) { route in
                 switch route {
@@ -90,6 +97,7 @@ struct WordsView: View {
         demoHandled = true
         switch screen {
         case "import": importing = true
+        case "bkrs": searchingBKRS = true
         case "folder": route = folderStore.folders.first.map { .folder($0.id) }
         case "deck", "swipe", "learn", "test", "match": route = deckSummaries.first.map { .deck($0.name) }
         default: break
@@ -142,6 +150,20 @@ struct WordsView: View {
 
     private var list: some View {
         List {
+            Section {
+                Button { searchingBKRS = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Brand.accent)
+                        Text("Найти слово в словаре 大БКРС").foregroundStyle(.secondary)
+                        Spacer()
+                        Text("bkrs.info").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
+            .cardRow()
+
             Section {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 0) {
@@ -344,6 +366,11 @@ struct QuickWordSheet: View {
     @State private var translation = ""
     @State private var deck = ""
     @State private var newDeck = ""
+    @State private var lookup: Lookup = .idle
+    @State private var fullMeaning = ""
+
+    enum Lookup: Equatable { case idle, loading, failed(String) }
+
     /// Последний выбранный набор: слова из одной книги удобно складывать в одно место.
     @AppStorage("quickWordDeck") private var lastDeck = ""
 
@@ -368,8 +395,21 @@ struct QuickWordSheet: View {
                     TextField(isChinese ? "Пиньинь" : "Транскрипция (необязательно)", text: $pinyin)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Перевод", text: $translation, axis: .vertical)
+                    Button {
+                        fillFromBKRS()
+                    } label: {
+                        HStack {
+                            Label(lookup == .loading ? "Ищу на bkrs.info…" : "Перевод из словаря БКРС", systemImage: "magnifyingglass")
+                            if lookup == .loading { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(lookup == .loading)
                 } footer: {
-                    if existing != nil { Text("Это слово уже есть в словаре — перевод обновится.") }
+                    if case let .failed(message) = lookup {
+                        Text(message).foregroundStyle(.red)
+                    } else if existing != nil {
+                        Text("Это слово уже есть в словаре — перевод обновится.")
+                    }
                 }
                 Section("Набор") {
                     Picker("Набор", selection: $deck) {
@@ -391,6 +431,7 @@ struct QuickWordSheet: View {
                         let card = existing ?? WordCard(hanzi: hanzi)
                         card.pinyin = isChinese ? Chinese.toneMarks(pinyin) : pinyin
                         card.translation = translation
+                        if card.note.isEmpty, !fullMeaning.isEmpty { card.note = fullMeaning }
                         if existing == nil || !chosenDeck.isEmpty { card.deck = chosenDeck }
                         lastDeck = chosenDeck
                         if existing == nil { context.insert(card) }
@@ -408,5 +449,24 @@ struct QuickWordSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func fillFromBKRS() {
+        lookup = .loading
+        Task {
+            do {
+                switch try await BKRSService.search(hanzi) {
+                case .found(let entry, _):
+                    if !entry.pinyin.isEmpty { pinyin = entry.pinyin }
+                    translation = BKRSService.shortMeaning(entry.meaningText)
+                    fullMeaning = entry.meaningText
+                    lookup = .idle
+                case .notFound:
+                    lookup = .failed("В БКРС нет такого слова — впишите перевод сами.")
+                }
+            } catch {
+                lookup = .failed(error.localizedDescription)
+            }
+        }
     }
 }
