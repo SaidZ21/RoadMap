@@ -6,6 +6,7 @@ struct MoreView: View {
     @Query private var notes: [Note]
     @Query(filter: #Predicate<Highlight> { $0.isFavorite }) private var quotes: [Highlight]
     @Query private var habits: [Habit]
+    @Query private var words: [VocabularyWord]
 
     var body: some View {
         NavigationStack {
@@ -14,6 +15,7 @@ struct MoreView: View {
                     row("Заметки", "note.text", .orange, "\(notes.count)") { NotesView() }
                     row("Избранное", "star.fill", .yellow, "\(quotes.count + notes.filter(\.isFavorite).count)") { FavoritesView() }
                     row("Привычки", "repeat", .green, "\(habits.filter { !$0.isArchived }.count)") { HabitsView() }
+                    row("Словарь 中文", "character.book.closed", .red, words.isEmpty ? "" : "\(words.count)") { DictionaryView() }
                     row("Аналитика", "chart.bar.xaxis", .blue, "") { AnalyticsView() }
                 }
                 Section {

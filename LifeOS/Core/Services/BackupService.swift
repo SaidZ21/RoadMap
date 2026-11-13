@@ -55,6 +55,10 @@ enum BackupService {
             ["uid": $0.uid.uuidString, "title": $0.title, "body": $0.body, "kind": $0.kindRaw, "favorite": $0.isFavorite,
              "pinned": $0.isPinned, "tags": $0.tags, "url": $0.sourceURL, "createdAt": d($0.createdAt), "updatedAt": d($0.updatedAt)] as [String: Any]
         }
+        root["words"] = DataService.all(VocabularyWord.self, c).map {
+            ["uid": $0.uid.uuidString, "headword": $0.headword, "pinyin": $0.pinyin, "meaning": $0.meaningText,
+             "comment": $0.comment, "favorite": $0.isFavorite, "url": $0.sourceURL, "createdAt": d($0.createdAt)] as [String: Any]
+        }
         root["links"] = DataService.all(EntityLink.self, c).map {
             ["aKind": $0.aKindRaw, "a": $0.aID.uuidString, "bKind": $0.bKindRaw, "b": $0.bID.uuidString] as [String: Any]
         }
