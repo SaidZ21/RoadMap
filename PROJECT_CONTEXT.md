@@ -174,3 +174,13 @@ CI: раннер `macos-15` (на `macos-26` задания зависали в 
 - [ ] Unit-тесты: `RecurrenceRule`, `HabitEngine`, `ZipArchive`, `EPUBParser`
 - [ ] Иконка приложения (каталог `AppIcon` пуст)
 - [ ] Строгий режим Swift 6, виджеты, CloudKit — по плану
+
+## Ведущая подсветка чтения (восстановлена)
+
+- `Features/Library/ReadingPace.swift` + движок в `EPUBReader.swift` (JS, CSS Custom Highlight API) и
+  `PDFReader.swift` (`PDFView.highlightedSelections`). Кнопка «▶ Запуск» в правом нижнем углу ридера,
+  скорость 0.75×–2× от базового темпа (200 слов/мин), цвет мята/песок/небо, касание — пауза.
+- При слиянии с `feature/evolution-game` функция была потеряна (ReadingPace.swift удалён, кнопки убраны) —
+  восстановлена поверх новых ридеров. PDF в режиме «Текст» открывается EPUB-ридером, поэтому подсветка
+  работает и там. Тела `EPUBReaderView`/`PDFReaderView` разбиты на части (withChrome/withSheets/withLifecycle):
+  длинную цепочку модификаторов Xcode не успевает проверить («unable to type-check in reasonable time»).
