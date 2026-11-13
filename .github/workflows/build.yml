@@ -4,6 +4,11 @@ on:
   push:
     paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', 'Config/**', '.github/workflows/build.yml']
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: 'Снять скриншоты в симуляторе и прогнать unit-тесты (≈10 минут дольше)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -16,13 +21,6 @@ env:
   BUNDLE_ID: app.lifeos.personal.r4m2
 
 jobs:
-  # Быстрая проверка, что Actions вообще запускает задания (Linux-минуты расходуются в 10 раз медленнее).
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - run: echo "Actions is running jobs"
-
   build:
     runs-on: macos-15  # macos-26: задания зависали в очереди без свободных раннеров
     timeout-minutes: 30
@@ -33,6 +31,46 @@ jobs:
         run: |
           swiftc LifeOS/Core/Services/CardImportParser.swift tools/ParserTests/main.swift -o parser-tests
           ./parser-tests
+
+      - name: Build unsigned IPA (Release, for Sideloadly / AltStore)
+        run: |
+          status=0
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphoneos -configuration Release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > release.log 2>&1 || status=$?
+          grep -E "error:" release.log | sed "s|$PWD/||" | sort -u | head -100 || true
+          if [ "$status" -ne 0 ]; then tail -40 release.log; exit $status; fi
+          mkdir -p dist/Payload
+          cp -R build/Release-iphoneos/LifeOS.app dist/Payload/
+          (cd dist && zip -qry LifeOS.ipa Payload && rm -rf Payload)
+          ls -la dist
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-ipa
+          path: dist/LifeOS.ipa
+          retention-days: 30
+
+      - name: Publish latest build as a release (direct download links)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
+          sleep 3
+          gh release create latest-build dist/LifeOS.ipa \
+            --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
+            --notes "LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md. LifeOS-simulator.zip (для appetize.io) появляется после ручного запуска сборки со скриншотами."
+
+
+  # Скриншоты и unit-тесты — только по ручному запуску (Actions → iOS build → Run workflow → «скриншоты»).
+  # Отдельным заданием: установочный .ipa публикуется, не дожидаясь симулятора.
+  screenshots:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Build for simulator (Debug)
         run: |
@@ -48,25 +86,10 @@ jobs:
           echo "=== xcodebuild exit status: $status ==="
           exit $status
 
-      - name: Build unsigned IPA (Release, for Sideloadly / AltStore)
+      - name: Package simulator app
         run: |
-          status=0
-          xcodebuild -project LifeOS.xcodeproj -target LifeOS -sdk iphoneos -configuration Release \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > release.log 2>&1 || status=$?
-          grep -E "error:" release.log | sed "s|$PWD/||" | sort -u | head -100 || true
-          if [ "$status" -ne 0 ]; then tail -40 release.log; exit $status; fi
-          mkdir -p dist/Payload
-          cp -R build/Release-iphoneos/LifeOS.app dist/Payload/
-          (cd dist && zip -qry LifeOS.ipa Payload && rm -rf Payload)
+          mkdir -p dist
           (cd build/Debug-iphonesimulator && zip -qry ../../dist/LifeOS-simulator.zip LifeOS.app)
-          ls -la dist
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: LifeOS-ipa
-          path: dist/LifeOS.ipa
-          retention-days: 30
 
       - name: Upload simulator app (for Appetize)
         uses: actions/upload-artifact@v4
@@ -74,6 +97,11 @@ jobs:
           name: LifeOS-simulator-app
           path: dist/LifeOS-simulator.zip
           retention-days: 30
+
+      - name: Attach simulator app to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload latest-build dist/LifeOS-simulator.zip --clobber
 
       - name: Run in simulator and take screenshots
         run: |
@@ -166,16 +194,6 @@ jobs:
           launch -startTab 4 -startScreen route; shot 16-route-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
-
-      - name: Publish latest build as a release (direct download links)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
-          sleep 3
-          gh release create latest-build dist/LifeOS-simulator.zip dist/LifeOS.ipa \
-            --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
-            --notes "LifeOS-simulator.zip — для appetize.io (запуск в браузере). LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md"
 
       - name: Upload screenshots
         if: always()
