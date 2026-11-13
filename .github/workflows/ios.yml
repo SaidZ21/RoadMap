@@ -1,0 +1,78 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths-ignore: ["screenshots/**", "**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -configuration Debug \
+            -sdk iphonesimulator SYMROOT="$PWD/build" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build 2>&1 \
+            | tee build-sim.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Debug-iphonesimulator/LifeOS.app
+
+      - name: Show compile errors
+        if: failure()
+        run: grep -E "error:" build-sim.log | sort -u | head -150
+
+      - name: Screenshots
+        run: bash tools/screenshots.sh build/Debug-iphonesimulator/LifeOS.app screenshots
+
+      - name: Build unsigned IPA (Release, device)
+        run: |
+          set -o pipefail
+          xcodebuild -project LifeOS.xcodeproj -target LifeOS -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" build 2>&1 | tee build-ios.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/LifeOS.app Payload/
+          zip -qry LifeOS.ipa Payload
+          ls -lh LifeOS.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-ipa
+          path: LifeOS.ipa
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+
+      - name: Commit screenshots to branch
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add screenshots
+          git diff --cached --quiet && exit 0
+          git commit -m "Update simulator screenshots [skip ci]"
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break; sleep 5; done
