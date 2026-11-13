@@ -794,24 +794,34 @@ private struct EPUBLifecycle: ViewModifier {
     let onConfigurePace: () -> Void
     let onSavePosition: () -> Void
 
+    private var paceKey: String { "\(paceSpeed)|\(paceBase)|\(paceColorKey)" }
+    private var themeKey: String { "\(colorScheme == .dark)|\(fontScale)" }
+    private var positionKey: String { "\(controller.spineIndex)|\(controller.fraction)" }
+
     func body(content: Content) -> some View {
         content
             .onAppear(perform: onStart)
-            .onDisappear {
-                controller.paceStop()
-                UIApplication.shared.isIdleTimerDisabled = false
-                controller.teardown()
-            }
-            .onChange(of: controller.paceState) { _, state in
-                // Пока идёт подсветка, экран не гаснет.
-                UIApplication.shared.isIdleTimerDisabled = state == .running
-            }
-            .onChange(of: paceSpeed) { _, _ in onConfigurePace() }
-            .onChange(of: paceBase) { _, _ in onConfigurePace() }
-            .onChange(of: paceColorKey) { _, _ in onConfigurePace() }
-            .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
-            .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
-            .onChange(of: controller.fraction) { _, _ in onSavePosition() }
-            .onChange(of: controller.spineIndex) { _, _ in onSavePosition() }
+            .onDisappear(perform: disappear)
+            .onChange(of: controller.paceState, paceStateChanged)
+            .onChange(of: paceKey, onConfigurePace)
+            .onChange(of: themeKey, applyTheme)
+            .onChange(of: positionKey, onSavePosition)
+    }
+
+    private func disappear() {
+        controller.paceStop()
+        UIApplication.shared.isIdleTimerDisabled = false
+        controller.teardown()
+    }
+
+    /// Пока идёт подсветка, экран не гаснет.
+    private func paceStateChanged() {
+        let running: Bool = controller.paceState == .running
+        UIApplication.shared.isIdleTimerDisabled = running
+    }
+
+    private func applyTheme() {
+        let dark: Bool = colorScheme == .dark
+        controller.setTheme(dark: dark, fontScale: fontScale)
     }
 }
