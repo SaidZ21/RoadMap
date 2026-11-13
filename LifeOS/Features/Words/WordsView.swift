@@ -16,6 +16,12 @@ struct WordsView: View {
     @State private var deck: String?
     @State private var editing: WordCard?
     @State private var training: TrainingMode?
+    @State private var importing = false
+    @State private var newFolder = false
+    @State private var route: WordsRoute?
+    @State private var demoHandled = false
+    private var folderStore: WordFolderStore { WordFolderStore.shared }
+    private var deckSummaries: [DeckSummary] { DeckSummary.make(cards) }
 
     private var decks: [String] { Array(Set(cards.map(\.deck).filter { !$0.isEmpty })).sorted() }
     private var due: [WordCard] { cards.filter { $0.isDue && !$0.isLearned && !$0.isBlank } }
@@ -33,8 +39,8 @@ struct WordsView: View {
             Group {
                 if cards.isEmpty {
                     EmptyStateView(symbol: "character.book.closed", title: "Словарь пуст",
-                                   message: "Добавляйте китайские слова с пиньинем и переводом. Приложение будет возвращать их на повторение, пока вы их не запомните.",
-                                   actionTitle: "Добавить слово", action: add)
+                                   message: "Вставьте список слов текстом — каждая строка станет карточкой, пиньинь подставится сам. Слова можно разложить по наборам и папкам.",
+                                   actionTitle: "Добавить слова списком") { importing = true }
                 } else {
                     list
                 }
@@ -50,7 +56,14 @@ struct WordsView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(action: add) { Image(systemName: "plus") }.accessibilityLabel("Добавить слово")
+                    Menu {
+                        Button("Добавить списком", systemImage: "text.badge.plus") { importing = true }
+                        Button("Одно слово", systemImage: "plus") { add() }
+                        Button("Новая папка", systemImage: "folder.badge.plus") { newFolder = true }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Добавить")
                 }
             }
             .sheet(item: $editing) { card in
@@ -59,6 +72,70 @@ struct WordsView: View {
             .fullScreenCover(item: $training) { mode in
                 TrainingView(mode: mode, cards: sessionCards())
             }
+            .sheet(isPresented: $importing) { WordsImportView() }
+            .sheet(isPresented: $newFolder) { WordFolderEditor(folder: nil) { route = .folder($0.id) } }
+            .navigationDestination(item: $route) { route in
+                switch route {
+                case .deck(let name): DeckDetailView(deckName: name)
+                case .folder(let id): WordFolderDetailView(folderID: id)
+                }
+            }
+            .onAppear(perform: openDemoScreen)
+        }
+    }
+
+    /// Экран для скриншотов CI: `-wordsScreen import|folder|deck|swipe` (вместе с `-startTab 2`).
+    private func openDemoScreen() {
+        guard !demoHandled, let screen = UserDefaults.standard.string(forKey: "wordsScreen") else { return }
+        demoHandled = true
+        switch screen {
+        case "import": importing = true
+        case "folder": route = folderStore.folders.first.map { .folder($0.id) }
+        case "deck", "swipe": route = deckSummaries.first.map { .deck($0.name) }
+        default: break
+        }
+    }
+
+    private var foldersSection: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(folderStore.folders) { folder in
+                        Button { route = .folder(folder.id) } label: {
+                            FolderTile(folder: folder, wordCount: cards.filter { folder.decks.contains($0.deck) && !$0.isBlank }.count)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button { newFolder = true } label: { NewFolderTile() }
+                        .buttonStyle(.plain)
+                }
+                .padding(.vertical, 2)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } header: {
+            Text("Папки")
+        }
+    }
+
+    private var decksSection: some View {
+        Section {
+            ForEach(deckSummaries) { deck in
+                Button { route = .deck(deck.name) } label: {
+                    DeckRow(deck: deck, folderName: folderStore.folder(of: deck.name)?.name)
+                }
+                .cardRow()
+            }
+            Button { importing = true } label: {
+                Label("Добавить слова списком", systemImage: "text.badge.plus")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.accent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .cardRow()
+        } header: {
+            Text("Наборы · \(deckSummaries.count)")
         }
     }
 
@@ -94,6 +171,9 @@ struct WordsView: View {
             }
             .cardRow()
 
+            foldersSection
+            decksSection
+
             if !decks.isEmpty {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -110,12 +190,16 @@ struct WordsView: View {
                 }
             }
 
-            ForEach(filtered) { card in
-                Button { editing = card } label: { WordRow(card: card) }
-                    .cardRow()
-                    .swipeActions {
-                        Button("Удалить", role: .destructive) { context.delete(card) }
-                    }
+            Section {
+                ForEach(filtered) { card in
+                    Button { editing = card } label: { WordRow(card: card) }
+                        .cardRow()
+                        .swipeActions {
+                            Button("Удалить", role: .destructive) { context.delete(card) }
+                        }
+                }
+            } header: {
+                Text("Все слова · \(cards.count)")
             }
         }
         .screenBackground()
@@ -143,6 +227,11 @@ struct WordsView: View {
         let rest = pool.filter { !($0.isDue && !$0.isLearned) }.shuffled()
         return Array((dueNow + rest).prefix(20))
     }
+}
+
+enum WordsRoute: Hashable {
+    case deck(String)
+    case folder(UUID)
 }
 
 struct WordRow: View {

@@ -29,6 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Parser tests (word list import)
+        run: |
+          swiftc LifeOS/Core/Services/CardImportParser.swift tools/ParserTests/main.swift -o parser-tests
+          ./parser-tests
+
       - name: Build for simulator (Debug)
         run: |
           xcodebuild -version
@@ -123,6 +128,11 @@ jobs:
           launch -startTab 0; shot 01-today; cpu today
           launch -startTab 1; shot 02-library
           launch -startTab 2; shot 03-words
+          launch -startTab 2 -wordsScreen import; sleep 2; shot 03a-words-import
+          launch -startTab 2 -wordsScreen folder; sleep 1; shot 03b-words-folder
+          launch -startTab 2 -wordsScreen deck; sleep 1; shot 03c-words-set
+          launch -startTab 2 -wordsScreen swipe; sleep 2; shot 03d-words-cards
+          launch -startTab 2 -wordsScreen swipe -demoFlip YES; sleep 2; shot 03e-words-card-back
           launch -startTab 4 -startScreen route; shot 04-route
           launch -startTab 4 -startScreen plans; shot 05-plans
           launch -startTab 4; shot 06-more

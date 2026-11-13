@@ -86,6 +86,22 @@ CI: раннер `macos-15` (на `macos-26` задания зависали в 
 - Отладка (только Debug): `-startScreen evolution`, `-demoRun YES`, `-demoWave N`.
 - Тесты логики — `LifeOSTests`, цель описана в `project.yml`; CI запускает их последним шагом через xcodegen.
 
+## Слова как в Quizlet (просьба пользователя, 13.11.2026)
+
+Пользователь попросил аналог Quizlet во вкладке «Слова»: добавление слов большим списком текстом, наборы по темам, папки.
+Этап 1 (ветка `claude/fervent-hypatia-0rfvlj`, основа — `feature/evolution-game`):
+
+- **Схема `Words.store` не менялась.** Набор = колода (`WordCard.deck`). Папки — файл `WordFolders.json`
+  в `FileStore.root` (`Core/Services/WordFolders.swift`, `WordFolderStore`), набор лежит максимум в одной папке.
+- Добавление списком: `Features/Words/WordsImportView.swift` + чистый разбор `Core/Services/CardImportParser.swift`
+  (автоопределение разделителей, столбец пиньиня, строки `# Тема` → отдельные наборы, нумерация срезается,
+  повторы со словарём отмечаются и пропускаются, пустой пиньинь подставляется по иероглифам).
+  Тесты разбора — `tools/ParserTests`, CI запускает их через `swiftc` до сборки.
+- Экран набора и папки — `Features/Words/WordSets.swift`; карточки со свайпами «знаю/учу» —
+  `Features/Words/SwipeCardsView.swift` (ответ идёт в `WordCard.answer`, как в остальных тренировках).
+- Отладка: `-startTab 2 -wordsScreen import|folder|deck|swipe`, `-demoFlip YES`.
+- Дальше (этапы 2–3): «Заучивание» и «Тест» по набору, «Подбор» на время, карточка из выделения в книге.
+
 ## Приложение установлено на iPhone пользователя (11.2026)
 
 Установка через Sideloadly с бесплатным Apple ID прошла, приложение работает на устройстве.
