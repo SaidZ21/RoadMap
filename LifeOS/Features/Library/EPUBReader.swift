@@ -647,7 +647,7 @@ struct EPUBReaderView: View {
                                  UIPasteboard.general.string = controller.selection?.text
                                  controller.clearSelection()
                              },
-                             onWord: Chinese.containsHanzi(controller.selection?.text ?? "") ? { addWord() } : nil)
+                             onWord: (controller.selection?.text.count ?? 0) <= 40 ? { addWord() } : nil)
             } else {
                 VStack(spacing: 0) {
                     if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
@@ -806,8 +806,8 @@ struct EPUBReaderView: View {
 
     private func addWord() {
         let text = (controller.selection?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 12 else {
-            toast = "Выделите одно слово"
+        guard !text.isEmpty, text.count <= (Chinese.containsHanzi(text) ? 12 : 40) else {
+            toast = "Выделите одно слово или короткую фразу"
             return
         }
         controller.clearSelection()

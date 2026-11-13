@@ -190,6 +190,7 @@ struct SwipeCardsView: View {
         history.append(Step(card: card, wasKnown: isKnown, box: card.box, dueAt: card.dueAt,
                             reviews: card.reviews, lapses: card.lapses))
         card.answer(correct: isKnown)
+        Game.addReview()
         if isKnown { known.append(card); Haptics.success() } else { learning.append(card); Haptics.tap() }
         withAnimation(.easeIn(duration: 0.2)) { drag = CGSize(width: isKnown ? 600 : -600, height: 0) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {

@@ -52,7 +52,7 @@ struct SelectionBar: View {
                 .accessibilityLabel("Скопировать")
                 if let onWord {
                     Button(action: onWord) {
-                        Text("字").font(.title3.weight(.semibold)).frame(maxWidth: .infinity)
+                        Image(systemName: "character.book.closed").font(.title3).frame(maxWidth: .infinity)
                     }
                     .accessibilityLabel("Добавить в слова")
                 }

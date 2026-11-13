@@ -133,6 +133,9 @@ jobs:
           launch -startTab 2 -wordsScreen deck; sleep 1; shot 03c-words-set
           launch -startTab 2 -wordsScreen swipe; sleep 2; shot 03d-words-cards
           launch -startTab 2 -wordsScreen swipe -demoFlip YES; sleep 2; shot 03e-words-card-back
+          launch -startTab 2 -wordsScreen learn; sleep 2; shot 03f-words-learn
+          launch -startTab 2 -wordsScreen test; sleep 2; shot 03g-words-test
+          launch -startTab 2 -wordsScreen match; sleep 2; shot 03h-words-match
           launch -startTab 4 -startScreen route; shot 04-route
           launch -startTab 4 -startScreen plans; shot 05-plans
           launch -startTab 4; shot 06-more
