@@ -13,7 +13,7 @@ xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryLevel 100 --ba
 xcrun simctl install "$DEVICE" "$APP"
 BUNDLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
 
-SCREENS="${SCREENS:-words folder set flashcards import add}"
+SCREENS="${SCREENS:-words folder set flashcards flip import add}"
 for s in $SCREENS; do
   xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
   xcrun simctl launch "$DEVICE" "$BUNDLE" -AppleLanguages "(ru)" -AppleLocale ru_RU -demo "$s"

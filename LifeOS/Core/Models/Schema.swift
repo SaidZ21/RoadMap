@@ -9,7 +9,8 @@ enum SchemaV1: VersionedSchema {
         [Area.self, Goal.self, Stage.self, TaskItem.self,
          Event.self, Habit.self, HabitLog.self,
          Book.self, Highlight.self, Bookmark.self, ReadingSession.self,
-         Note.self, FileAttachment.self, EntityLink.self, VocabularyWord.self]
+         Note.self, FileAttachment.self, EntityLink.self, VocabularyWord.self,
+         StudyFolder.self, StudySet.self, Flashcard.self, StudyLog.self]
     }
 }
 

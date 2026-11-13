@@ -59,6 +59,19 @@ enum BackupService {
             ["uid": $0.uid.uuidString, "headword": $0.headword, "pinyin": $0.pinyin, "meaning": $0.meaningText,
              "comment": $0.comment, "favorite": $0.isFavorite, "url": $0.sourceURL, "createdAt": d($0.createdAt)] as [String: Any]
         }
+        root["studyFolders"] = DataService.all(StudyFolder.self, c).map {
+            ["uid": $0.uid.uuidString, "name": $0.name, "color": $0.colorKey, "symbol": $0.symbol, "order": $0.order,
+             "createdAt": d($0.createdAt)] as [String: Any]
+        }
+        root["studySets"] = DataService.all(StudySet.self, c).map { set in
+            ["uid": set.uid.uuidString, "title": set.title, "detail": set.detail, "color": set.colorKey,
+             "termLanguage": set.termLanguage, "definitionLanguage": set.definitionLanguage,
+             "folders": set.folderList.map(\.uid.uuidString), "createdAt": d(set.createdAt), "lastStudiedAt": d(set.lastStudiedAt),
+             "cards": set.cardList.map { card in
+                 ["term": card.term, "transcription": card.transcription, "definition": card.definition, "example": card.example,
+                  "starred": card.isStarred, "level": card.level, "reviews": card.reviews, "dueAt": d(card.dueAt)] as [String: Any]
+             }] as [String: Any]
+        }
         root["links"] = DataService.all(EntityLink.self, c).map {
             ["aKind": $0.aKindRaw, "a": $0.aID.uuidString, "bKind": $0.bKindRaw, "b": $0.bID.uuidString] as [String: Any]
         }

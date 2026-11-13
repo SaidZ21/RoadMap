@@ -66,8 +66,6 @@ struct DictionaryView: View {
                 }
             }
         }
-        .navigationTitle("Словарь 中文")
-        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -118,6 +116,7 @@ struct WordDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var word: VocabularyWord
     @State private var confirmDelete = false
+    @State private var addingToSet = false
 
     var body: some View {
         ScrollView {
@@ -145,6 +144,17 @@ struct WordDetailView: View {
                         .lineLimit(2...8)
                 }
                 .card()
+
+                Button {
+                    addingToSet = true
+                } label: {
+                    Label("Добавить в набор карточек", systemImage: "rectangle.on.rectangle.angled")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
 
                 VStack(alignment: .leading, spacing: 0) {
                     if let url = word.bkrsURL {
@@ -184,6 +194,7 @@ struct WordDetailView: View {
                 .accessibilityLabel(word.isFavorite ? "Убрать из избранного" : "В избранное")
             }
         }
+        .sheet(isPresented: $addingToSet) { AddWordToSetView(word: word) }
         .confirmationDialog("Удалить слово «\(word.headword)»?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
                 context.delete(word)

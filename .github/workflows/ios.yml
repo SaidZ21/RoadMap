@@ -1,10 +1,12 @@
+# Сборка без Mac: тесты разбора текста, сборка для симулятора, снимки экранов
+# и неподписанный .ipa для установки через Sideloadly/AltStore (вкладка Actions → запуск → Artifacts).
 name: iOS build
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, "claude/**"]
-    paths-ignore: ["screenshots/**", "**.md"]
-  workflow_dispatch:
+    paths: ["LifeOS/**", "project.yml", "tools/**", ".github/workflows/ios.yml"]
 
 permissions:
   contents: write
@@ -16,56 +18,71 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Select Xcode 16
         run: |
-          ls -d /Applications/Xcode*.app
-          XC=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
-          sudo xcode-select -s "$XC"
+          sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.2.app || true
           xcodebuild -version
 
-      - name: Build for simulator
+      - name: Parser tests
         run: |
-          set -o pipefail
-          xcodebuild -project LifeOS.xcodeproj -target LifeOS -configuration Debug \
-            -sdk iphonesimulator SYMROOT="$PWD/build" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build 2>&1 \
-            | tee build-sim.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Debug-iphonesimulator/LifeOS.app
+          swiftc LifeOS/Core/Services/CardImportParser.swift tools/ParserTests/main.swift -o parser-tests
+          ./parser-tests
 
-      - name: Show compile errors
-        if: failure()
-        run: grep -E "error:" build-sim.log | sort -u | head -150
+      - name: Generate project (xcodegen)
+        run: |
+          brew install xcodegen
+          xcodegen
+
+      - name: Build for simulator (Debug)
+        run: |
+          xcodebuild build -project LifeOS.xcodeproj -scheme LifeOS -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO > build-sim.log 2>&1 || {
+              echo "=== BUILD FAILED ==="; grep -E "error: " build-sim.log | sort -u | head -120; tail -40 build-sim.log; exit 1; }
+          echo "SIM BUILD OK"
 
       - name: Screenshots
-        run: bash tools/screenshots.sh build/Debug-iphonesimulator/LifeOS.app screenshots
+        run: bash tools/screenshots.sh build/Build/Products/Debug-iphonesimulator/LifeOS.app screenshots
 
-      - name: Build unsigned IPA (Release, device)
+      - name: Build for device (Release, unsigned)
         run: |
-          set -o pipefail
-          xcodebuild -project LifeOS.xcodeproj -target LifeOS -configuration Release \
-            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" build 2>&1 | tee build-ios.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          xcodebuild build -project LifeOS.xcodeproj -scheme LifeOS -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > build.log 2>&1 || {
+              echo "=== BUILD FAILED ==="; grep -E "error: " build.log | sort -u | head -120; tail -40 build.log; exit 1; }
+          echo "DEVICE BUILD OK"
+
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/LifeOS.app
+          lipo -info "$APP/LifeOS"
           mkdir -p Payload
-          cp -R build/Release-iphoneos/LifeOS.app Payload/
+          cp -R "$APP" Payload/
           zip -qry LifeOS.ipa Payload
-          ls -lh LifeOS.ipa
+          ls -la LifeOS.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: LifeOS-ipa
           path: LifeOS.ipa
+          retention-days: 90
 
-      - name: Upload screenshots
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
-          path: screenshots
+          name: screenshots-and-logs
+          path: |
+            screenshots
+            build-sim.log
+            build.log
           if-no-files-found: ignore
+          retention-days: 14
 
       - name: Commit screenshots to branch
         if: success()
@@ -75,4 +92,7 @@ jobs:
           git add screenshots
           git diff --cached --quiet && exit 0
           git commit -m "Update simulator screenshots [skip ci]"
-          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break; sleep 5; done
+          for i in 1 2 3; do
+            git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break
+            sleep 5
+          done
