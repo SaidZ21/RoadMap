@@ -582,6 +582,17 @@ struct EPUBReaderView: View {
     }
 
     var body: some View {
+        content
+            .navigationTitle(controller.chapterTitle.isEmpty ? book.title : controller.chapterTitle)
+            .toolbar { toolbarItems }
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .animation(.spring(duration: 0.3), value: controller.selection != nil)
+            .animation(.spring(duration: 0.3), value: controller.paceState)
+            .modifier(sheets)
+            .modifier(lifecycle)
+    }
+
+    private var content: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             EPUBWebView(webView: controller.webView)
@@ -595,85 +606,55 @@ struct EPUBReaderView: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .navigationTitle(controller.chapterTitle.isEmpty ? book.title : controller.chapterTitle)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Button("Крупнее", systemImage: "textformat.size.larger") { fontScale = min(fontScale + 10, 220) }
-                    Button("Мельче", systemImage: "textformat.size.smaller") { fontScale = max(fontScale - 10, 70) }
-                    Button("Стандартный размер") { fontScale = 100 }
-                } label: {
-                    Image(systemName: "textformat.size")
-                }
-                .accessibilityLabel("Размер шрифта")
-                Button(action: toggleBookmark) {
-                    Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
-                }
-                .accessibilityLabel(currentBookmark == nil ? "Добавить закладку" : "Убрать закладку")
-                Button { showPanel = true } label: { Image(systemName: "list.bullet") }
-                    .accessibilityLabel("Оглавление, закладки и выделения")
+    }
+
+    @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                Button("Крупнее", systemImage: "textformat.size.larger") { fontScale = min(fontScale + 10, 220) }
+                Button("Мельче", systemImage: "textformat.size.smaller") { fontScale = max(fontScale - 10, 70) }
+                Button("Стандартный размер") { fontScale = 100 }
+            } label: {
+                Image(systemName: "textformat.size")
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if controller.paceState != .off {
-                PaceBar(state: controller.paceState, speed: $paceSpeed, colorKey: $paceColorKey, baseWPM: $paceBase,
-                        onToggle: { controller.paceState == .running ? controller.pacePause() : controller.paceStart() },
-                        onStop: { controller.paceStop() })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if controller.selection != nil {
-                SelectionBar(onHighlight: { makeHighlight(color: $0) },
-                             onQuote: { makeHighlight(color: "yellow", favorite: true) },
-                             onComment: { makeHighlight(color: "yellow", edit: true) },
-                             onCopy: {
-                                 UIPasteboard.general.string = controller.selection?.text
-                                 controller.clearSelection()
-                             })
-            } else {
-                chapterBar
+            .accessibilityLabel("Размер шрифта")
+            Button(action: toggleBookmark) {
+                Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
             }
+            .accessibilityLabel(currentBookmark == nil ? "Добавить закладку" : "Убрать закладку")
+            Button { showPanel = true } label: { Image(systemName: "list.bullet") }
+                .accessibilityLabel("Оглавление, закладки и выделения")
         }
-        .animation(.spring(duration: 0.3), value: controller.selection != nil)
-        .animation(.spring(duration: 0.3), value: controller.paceState)
-        .alert("Ведущая подсветка недоступна", isPresented: $controller.paceUnsupported) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Для неё нужна iOS 18 или новее.")
+    }
+
+    @ViewBuilder private var bottomBar: some View {
+        if controller.paceState != .off {
+            PaceBar(state: controller.paceState, speed: $paceSpeed, colorKey: $paceColorKey, baseWPM: $paceBase,
+                    onToggle: { controller.paceState == .running ? controller.pacePause() : controller.paceStart() },
+                    onStop: { controller.paceStop() })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if controller.selection != nil {
+            SelectionBar(onHighlight: { makeHighlight(color: $0) },
+                         onQuote: { makeHighlight(color: "yellow", favorite: true) },
+                         onComment: { makeHighlight(color: "yellow", edit: true) },
+                         onCopy: {
+                             UIPasteboard.general.string = controller.selection?.text
+                             controller.clearSelection()
+                         })
+        } else {
+            chapterBar
         }
-        .sheet(isPresented: $showPanel) {
-            ReaderPanel(book: book,
-                        toc: manifest.toc.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
-                        onTOC: { controller.open(manifest.toc[$0.id]) },
-                        onBookmark: { controller.open($0.spineIndex, then: .fraction($0.scroll)) },
-                        onHighlight: { controller.show($0) })
-        }
-        .sheet(item: $editing) { highlight in
-            HighlightSheet(highlight: highlight,
-                           onColorChange: {
-                               controller.remove(highlight)
-                               controller.apply(highlight)
-                           },
-                           onDelete: {
-                               controller.remove(highlight)
-                               DataService.delete(highlight, context)
-                           })
-        }
-        .onAppear(perform: start)
-        .onDisappear {
-            controller.paceStop()
-            UIApplication.shared.isIdleTimerDisabled = false
-            controller.teardown()
-        }
-        .onChange(of: controller.paceState) { _, state in
-            // Пока идёт подсветка, экран не гаснет.
-            UIApplication.shared.isIdleTimerDisabled = state == .running
-        }
-        .onChange(of: paceSpeed) { _, _ in configurePace() }
-        .onChange(of: paceBase) { _, _ in configurePace() }
-        .onChange(of: paceColorKey) { _, _ in configurePace() }
-        .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
-        .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
-        .onChange(of: controller.fraction) { _, _ in savePosition() }
-        .onChange(of: controller.spineIndex) { _, _ in savePosition() }
+    }
+
+    private var sheets: EPUBSheets {
+        EPUBSheets(book: book, manifest: manifest, controller: controller, showPanel: $showPanel, editing: $editing,
+                   onDeleteHighlight: { DataService.delete($0, context) })
+    }
+
+    private var lifecycle: EPUBLifecycle {
+        EPUBLifecycle(controller: controller, colorScheme: colorScheme, fontScale: fontScale,
+                      paceSpeed: paceSpeed, paceBase: paceBase, paceColorKey: paceColorKey,
+                      onStart: start, onConfigurePace: configurePace, onSavePosition: savePosition)
     }
 
     private var chapterBar: some View {
@@ -761,5 +742,76 @@ struct EPUBReaderView: View {
         controller.clearSelection()
         if favorite { Haptics.success() } else { Haptics.tap() }
         if edit { editing = highlight }
+    }
+}
+
+/// Листы ридера и предупреждение о ведущей подсветке — вынесены, чтобы body проверялся компилятором быстро.
+private struct EPUBSheets: ViewModifier {
+    let book: Book
+    let manifest: EPUBManifest
+    @Bindable var controller: EPUBReaderController
+    @Binding var showPanel: Bool
+    @Binding var editing: Highlight?
+    let onDeleteHighlight: (Highlight) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Ведущая подсветка недоступна", isPresented: $controller.paceUnsupported) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Для неё нужна iOS 18 или новее.")
+            }
+            .sheet(isPresented: $showPanel) {
+                ReaderPanel(book: book,
+                            toc: manifest.toc.enumerated().map { ReaderTOCItem(id: $0.offset, title: $0.element.title, level: $0.element.level) },
+                            onTOC: { controller.open(manifest.toc[$0.id]) },
+                            onBookmark: { controller.open($0.spineIndex, then: .fraction($0.scroll)) },
+                            onHighlight: { controller.show($0) })
+            }
+            .sheet(item: $editing) { highlight in
+                HighlightSheet(highlight: highlight,
+                               onColorChange: {
+                                   controller.remove(highlight)
+                                   controller.apply(highlight)
+                               },
+                               onDelete: {
+                                   controller.remove(highlight)
+                                   onDeleteHighlight(highlight)
+                               })
+            }
+    }
+}
+
+/// Реакции ридера на появление, тему, шрифт, настройки подсветки и прокрутку.
+private struct EPUBLifecycle: ViewModifier {
+    let controller: EPUBReaderController
+    let colorScheme: ColorScheme
+    let fontScale: Int
+    let paceSpeed: Double
+    let paceBase: Int
+    let paceColorKey: String
+    let onStart: () -> Void
+    let onConfigurePace: () -> Void
+    let onSavePosition: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: onStart)
+            .onDisappear {
+                controller.paceStop()
+                UIApplication.shared.isIdleTimerDisabled = false
+                controller.teardown()
+            }
+            .onChange(of: controller.paceState) { _, state in
+                // Пока идёт подсветка, экран не гаснет.
+                UIApplication.shared.isIdleTimerDisabled = state == .running
+            }
+            .onChange(of: paceSpeed) { _, _ in onConfigurePace() }
+            .onChange(of: paceBase) { _, _ in onConfigurePace() }
+            .onChange(of: paceColorKey) { _, _ in onConfigurePace() }
+            .onChange(of: colorScheme) { _, scheme in controller.setTheme(dark: scheme == .dark, fontScale: fontScale) }
+            .onChange(of: fontScale) { _, scale in controller.setTheme(dark: colorScheme == .dark, fontScale: scale) }
+            .onChange(of: controller.fraction) { _, _ in onSavePosition() }
+            .onChange(of: controller.spineIndex) { _, _ in onSavePosition() }
     }
 }
