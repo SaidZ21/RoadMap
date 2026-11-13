@@ -10,7 +10,7 @@ import UIKit
 enum DemoData {
     static func seedIfEmpty(_ c: ModelContext) async {
         let hasData = !DataService.all(Area.self, c).isEmpty || !DataService.all(Habit.self, c).isEmpty
-            || !DataService.all(Note.self, c).isEmpty   // книги не учитываются: стартовая библиотека ставится сама
+            || !DataService.all(Note.self, c).isEmpty   // книги не учитываются
         guard !hasData else { return }
 
         let cal = Calendar.current
