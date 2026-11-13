@@ -112,7 +112,7 @@ struct RootView: View {
                 if context.hasChanges { try? context.save() }
             }
         }
-        .task { await StarterBooks.installIfNeeded(context) }
+        .task { StarterBooks.removeUntouchedIfNeeded(context) }
         #if DEBUG
         .task {
             // Демо-данные появляются только в отладочной сборке и только по аргументу `-seedDemo YES`.

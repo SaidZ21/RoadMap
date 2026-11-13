@@ -143,10 +143,6 @@ jobs:
           sleep 12
           running || crash_report
           shot 00-first-launch
-          # Стартовая библиотека: 26 встроенных книг добавляются при первом запуске
-          sleep 25
-          launch -startTab 1; sleep 3; shot 00a-library-starter-books
-          launch -startTab 1 -startBook epub; sleep 8; shot 00b-reader-starter-book
 
           # 2. Демо-данные (только Debug-сборка, только по аргументу)
           launch -seedDemo YES
