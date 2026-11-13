@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       screenshots:
-        description: 'Снять скриншоты в симуляторе и прогнать unit-тесты (≈10 минут дольше)'
+        description: 'После публикации .ipa снять скриншоты в симуляторе и прогнать unit-тесты'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -59,14 +59,14 @@ jobs:
           sleep 3
           gh release create latest-build dist/LifeOS.ipa \
             --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
-            --notes "LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md. LifeOS-simulator.zip (для appetize.io) появляется после ручного запуска сборки со скриншотами."
+            --notes "LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md. LifeOS-simulator.zip (для appetize.io) добавляется следующим шагом, вместе со скриншотами."
 
 
-  # Скриншоты и unit-тесты — только по ручному запуску (Actions → iOS build → Run workflow → «скриншоты»).
-  # Отдельным заданием: установочный .ipa публикуется, не дожидаясь симулятора.
+  # Скриншоты и unit-тесты идут следующим шагом, уже после публикации .ipa: ссылка на установку
+  # появляется через несколько минут и не ждёт симулятор. Если сборка не прошла, этот шаг не запускается.
   screenshots:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    if: github.event_name == 'push' || inputs.screenshots
     runs-on: macos-15
     timeout-minutes: 40
     steps:
