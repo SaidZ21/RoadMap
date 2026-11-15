@@ -72,6 +72,10 @@ final class PDFReaderController {
     @ObservationIgnored private var paceWord = 0
     @ObservationIgnored private var paceWords: [Int: [NSRange]] = [:]
     @ObservationIgnored private var panHooked = false
+    /// Место остановки подсветки (страница и номер слова) и настройка «Запоминать, где остановился».
+    var paceMark: PaceMark?
+    @ObservationIgnored var rememberPlace = true
+    @ObservationIgnored var onPaceMark: ((PaceMark) -> Void)?
 
     init() {
         pdfView.autoScales = true
@@ -116,7 +120,10 @@ final class PDFReaderController {
             isLoaded = true
             let index = min(max(startPage, 0), document.pageCount - 1)
             pageIndex = index
-            DispatchQueue.main.async { [weak self] in self?.go(toPage: index) }
+            DispatchQueue.main.async { [weak self] in
+                self?.go(toPage: index)
+                self?.showMark()
+            }
         }
     }
 
@@ -267,13 +274,72 @@ final class PDFReaderController {
         paceTask?.cancel()
         paceTask = nil
         paceState = .paused
+        saveMark()
     }
 
     func paceStop() {
+        let wasActive = paceState != .off
         paceTask?.cancel()
         paceTask = nil
         paceState = .off
         pdfView.highlightedSelections = nil
+        // Выключили подсветку — на её месте остаётся метка, чтобы знать, откуда продолжить.
+        if wasActive { saveMark() }
+        showMark()
+    }
+
+    /// Продолжить с места остановки.
+    func paceResume() {
+        guard let mark = paceMark, let document = pdfView.document, paceState != .running,
+              mark.spine < document.pageCount else { return }
+        hookUserScrolling()
+        clearSelection()
+        pacePage = mark.spine
+        paceWord = mark.offset
+        if let page = document.page(at: pacePage) { pdfView.go(to: page) }
+        paceState = .running
+        paceTask?.cancel()
+        paceTask = Task { [weak self] in await self?.paceLoop() }
+    }
+
+    func setRememberPlace(_ on: Bool) {
+        rememberPlace = on
+        guard paceState == .off else { return }
+        if on { showMark() } else { pdfView.highlightedSelections = nil }
+    }
+
+    func clearPaceMark() {
+        paceMark = nil
+        if paceState == .off { pdfView.highlightedSelections = nil }
+    }
+
+    private func saveMark() {
+        guard rememberPlace, let document = pdfView.document, pacePage < document.pageCount else { return }
+        let words = words(onPage: pacePage, document)
+        guard paceWord < words.count else { return }
+        let text = (document.page(at: pacePage)?.string as NSString?)?.substring(with: words[paceWord]) ?? ""
+        let mark = PaceMark(spine: pacePage, offset: paceWord, word: text)
+        paceMark = mark
+        onPaceMark?(mark)
+    }
+
+    /// Метка: строка, где остановилась подсветка, подсвечена фирменным цветом.
+    func showMark() {
+        guard paceState == .off else { return }
+        guard rememberPlace, let mark = paceMark, let document = pdfView.document,
+              let page = document.page(at: mark.spine) else {
+            pdfView.highlightedSelections = nil
+            return
+        }
+        let words = words(onPage: mark.spine, document)
+        guard mark.offset < words.count, let word = page.selection(for: words[mark.offset]) else {
+            pdfView.highlightedSelections = nil
+            return
+        }
+        let line = word.copy() as? PDFSelection ?? word
+        line.extendForLineBoundaries()
+        line.color = UIColor(Brand.accent).withAlphaComponent(0.22)
+        pdfView.highlightedSelections = [line]
     }
 
     private func paceLoop() async {
@@ -296,6 +362,7 @@ final class PDFReaderController {
             }
             paint(selection, on: page)
             let text = selection.string ?? ""
+            if paceWord % 20 == 0 { saveMark() }
             try? await Task.sleep(for: .seconds(PaceTiming.duration(of: text, wpm: paceWPM)))
             if Task.isCancelled { break }
             paceWord += 1
@@ -418,6 +485,7 @@ struct PDFReaderView: View {
     @AppStorage("paceSpeed") private var paceSpeed = 1.0
     @AppStorage("paceColor") private var paceColorKey = PaceColor.mint.rawValue
     @AppStorage("paceBaseWPM") private var paceBase = PaceSettings.defaultBase
+    @AppStorage(PaceMarkStore.settingKey) private var rememberPlace = true
 
     private var currentBookmark: Bookmark? {
         book.bookmarkList.first { $0.pageIndex == controller.pageIndex }
@@ -438,14 +506,30 @@ struct PDFReaderView: View {
                 if !controller.isLoaded { ProgressView() }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if controller.isLoaded, controller.paceState == .off, controller.selectedText.isEmpty {
-                PaceStartButton { controller.paceStart() }
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 12)
-                    .transition(.scale.combined(with: .opacity))
+        .overlay(alignment: .bottomTrailing) { startOverlay }
+    }
+
+    /// «Запуск», а если есть место остановки — «Продолжить» с него и «Отсюда».
+    @ViewBuilder private var startOverlay: some View {
+        if controller.isLoaded, controller.paceState == .off, controller.selectedText.isEmpty {
+            Group {
+                if rememberPlace, let mark = controller.paceMark {
+                    PaceResumeButtons(word: mark.word, onResume: { controller.paceResume() },
+                                      onStartHere: { controller.paceStart() }, onClear: clearMark)
+                } else {
+                    PaceStartButton { controller.paceStart() }
+                }
             }
+            .padding(.trailing, 16)
+            .padding(.bottom, 12)
+            .transition(.scale.combined(with: .opacity))
         }
+    }
+
+    private func clearMark() {
+        controller.clearPaceMark()
+        PaceMarkStore.clear(book.uid, .page)
+        Haptics.tap()
     }
 
     private var withChrome: some View {
@@ -488,6 +572,7 @@ struct PDFReaderView: View {
             .onChange(of: controller.pageIndex) { _, index in pageChanged(index) }
             .onChange(of: controller.paceState) { _, _ in paceStateChanged() }
             .onChange(of: paceKey) { _, _ in configurePace() }
+            .onChange(of: rememberPlace) { _, on in controller.setRememberPlace(on) }
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
@@ -510,6 +595,7 @@ struct PDFReaderView: View {
     @ViewBuilder private var bottomBar: some View {
         if controller.paceState != .off {
             PaceBar(state: controller.paceState, speed: $paceSpeed, colorKey: $paceColorKey, baseWPM: $paceBase,
+                    rememberPlace: $rememberPlace,
                     onToggle: togglePace, onStop: { controller.paceStop() })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if !controller.selectedText.isEmpty {
@@ -611,6 +697,11 @@ struct PDFReaderView: View {
     private func start() {
         configurePace()
         guard !controller.isLoaded else { return }
+        // Место остановки подсветки: метка появится после загрузки документа.
+        controller.rememberPlace = rememberPlace
+        controller.paceMark = PaceMarkStore.load(book.uid, .page)
+        let uid = book.uid
+        controller.onPaceMark = { PaceMarkStore.save($0, uid, .page) }
         controller.onTapHighlight = { id in
             editing = book.highlightList.first { $0.uid == id }
         }

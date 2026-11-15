@@ -85,6 +85,89 @@ enum PaceTiming {
     static let wordPattern = "[\\u3400-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF]|[^\\s\\u3400-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF]+"
 }
 
+// MARK: Место остановки
+
+/// Где остановилась ведущая подсветка. В текстовом ридере (EPUB и PDF в режиме «Текст»): глава и смещение
+/// слова в её тексте; в постраничном PDF: страница и номер слова на ней.
+struct PaceMark: Codable, Equatable {
+    var spine: Int
+    var offset: Int
+    var word: String = ""
+}
+
+/// Метки хранятся отдельно для текстового и постраничного режима: у одного PDF они не совпадают.
+enum PaceMarkStore {
+    enum Kind: String { case text, page }
+
+    /// Настройка «Запоминать, где остановился» (по умолчанию включена).
+    static let settingKey = "paceRememberPlace"
+
+    private static func key(_ uid: UUID, _ kind: Kind) -> String { "paceMark.\(kind.rawValue).\(uid.uuidString)" }
+
+    static func load(_ uid: UUID, _ kind: Kind) -> PaceMark? {
+        guard let data = UserDefaults.standard.data(forKey: key(uid, kind)) else { return nil }
+        return try? JSONDecoder().decode(PaceMark.self, from: data)
+    }
+
+    static func save(_ mark: PaceMark, _ uid: UUID, _ kind: Kind) {
+        guard let data = try? JSONEncoder().encode(mark) else { return }
+        UserDefaults.standard.set(data, forKey: key(uid, kind))
+    }
+
+    static func clear(_ uid: UUID, _ kind: Kind? = nil) {
+        for item in kind.map({ [$0] }) ?? [.text, .page] {
+            UserDefaults.standard.removeObject(forKey: key(uid, item))
+        }
+    }
+
+    /// Цвета метки: строка слегка подсвечена фирменным цветом и подчёркнута, на поле — полоса.
+    static func bandCSS(dark: Bool) -> String { dark ? "rgba(224, 145, 112, 0.16)" : "rgba(181, 89, 60, 0.10)" }
+    static func accentCSS(dark: Bool) -> String { dark ? "rgb(224, 145, 112)" : "rgb(181, 89, 60)" }
+}
+
+/// Кнопки поверх ридера, когда есть метка: продолжить с неё или начать с текущего экрана.
+struct PaceResumeButtons: View {
+    let word: String
+    let onResume: () -> Void
+    let onStartHere: () -> Void
+    let onClear: () -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            Button(action: onStartHere) {
+                Label("Отсюда", systemImage: "play")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.thinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Подсветка начнётся с первой строки на экране")
+
+            Button(action: onResume) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Label("Продолжить", systemImage: "bookmark.fill")
+                        .font(.subheadline.weight(.semibold))
+                    if !word.isEmpty {
+                        Text("с «\(word)»").font(.caption2).opacity(0.85).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Brand.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            .accessibilityLabel("Продолжить с места остановки")
+            .contextMenu {
+                Button("Убрать отметку", systemImage: "bookmark.slash", role: .destructive, action: onClear)
+            }
+        }
+    }
+}
+
 /// Кнопка «Запуск» поверх ридера.
 struct PaceStartButton: View {
     let action: () -> Void
@@ -110,6 +193,7 @@ struct PaceBar: View {
     @Binding var speed: Double
     @Binding var colorKey: String
     @Binding var baseWPM: Int
+    @Binding var rememberPlace: Bool
     let onToggle: () -> Void
     let onStop: () -> Void
 
@@ -166,6 +250,7 @@ struct PaceBar: View {
                             Text("\(value) слов/мин").tag(value)
                         }
                     }
+                    Toggle("Запоминать, где остановился", systemImage: "bookmark", isOn: $rememberPlace)
                 } label: {
                     Circle()
                         .fill((PaceColor(rawValue: colorKey) ?? .mint).swatch.opacity(0.85))

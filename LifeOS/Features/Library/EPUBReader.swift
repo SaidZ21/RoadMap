@@ -205,12 +205,14 @@ private let epubScript = #"""
   // и отдельный слой поверх текста), поэтому смещения сохранённых выделений остаются верными.
   var paceStyle = document.createElement('style');
   head.appendChild(paceStyle);
+  var paceMarkStyle = document.createElement('style');
+  head.appendChild(paceMarkStyle);
   var CJK = '㐀-鿿豈-﫿぀-ヿ';
   var WORD_RE = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
   var CJK_RE = new RegExp('[' + CJK + ']');
   var PACE_ANCHOR = 0.33;
   var PACE = { words: null, idx: -1, timer: null, running: false, wpm: 200, dirty: true,
-               line: null, fill: null, scrollAnim: 0 };
+               line: null, fill: null, scrollAnim: 0, mark: -1, markOn: false, flag: null };
 
   function paceSupported() { return !!(window.CSS && CSS.highlights && window.Highlight); }
 
@@ -314,6 +316,7 @@ private let epubScript = #"""
   function paceEnterLine(i, rect) {
     var line = paceLine(i, rect), words = PACE.words;
     PACE.line = line;
+    paceReport();
     var band = document.createRange();
     band.setStart(words[line.first].node, words[line.first].start);
     band.setEnd(words[line.last].node, words[line.last].end);
@@ -383,6 +386,87 @@ private let epubScript = #"""
     return ans;
   }
 
+  // ----- Метка места остановки: где подсветка встала на паузу или была выключена.
+  // Место — смещение слова в тексте главы (по тем же словам, что и подсветка), поэтому переживает
+  // смену шрифта и темы. Отображается подчёркнутой строкой и полосой на поле слева.
+  function paceReport() {
+    var w = (PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length) ? PACE.words[PACE.idx] : null;
+    if (w) { post({ type: 'paceMark', offset: w.offset, word: w.text }); }
+  }
+  function paceIndexAt(offset) {
+    if (PACE.dirty || !PACE.words) { paceBuild(); }
+    var words = PACE.words, lo = 0, hi = words.length - 1, ans = Math.max(0, words.length - 1);
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (words[mid].offset >= offset) { ans = mid; hi = mid - 1; } else { lo = mid + 1; }
+    }
+    return ans;
+  }
+  function paceFlagEl() {
+    if (!PACE.flag || !PACE.flag.parentNode) {
+      var f = document.createElement('div');
+      f.id = 'lifeos-pace-flag';
+      f.setAttribute('aria-hidden', 'true');
+      document.documentElement.appendChild(f);
+      PACE.flag = f;
+    }
+    return PACE.flag;
+  }
+  function paceHideMark() {
+    if (paceSupported()) { CSS.highlights.delete('lifeos-pace-mark'); }
+    if (PACE.flag) { PACE.flag.style.display = 'none'; }
+  }
+  function paceShowMark() {
+    if (!PACE.markOn || PACE.mark < 0 || PACE.running || !paceSupported()) { paceHideMark(); return null; }
+    var i = paceIndexAt(PACE.mark), words = PACE.words, rect = null;
+    while (i < words.length && !(rect = paceRect(i))) { i++; }
+    if (!rect) { paceHideMark(); return null; }
+    var line = paceLine(i, rect);
+    var band = document.createRange();
+    band.setStart(words[line.first].node, words[line.first].start);
+    band.setEnd(words[line.last].node, words[line.last].end);
+    CSS.highlights.set('lifeos-pace-mark', new Highlight(band));
+    var f = paceFlagEl();
+    f.style.display = 'block';
+    f.style.left = Math.max(2, line.left - 12) + 'px';
+    f.style.top = (line.top - 2) + 'px';
+    f.style.height = (line.bottom - line.top + 4) + 'px';
+    return line;
+  }
+  window.lifeosPaceMarkStyle = function (band, accent) {
+    paceMarkStyle.textContent = '::highlight(lifeos-pace-mark){background-color:' + band + ';' +
+      'text-decoration:underline;text-decoration-color:' + accent + ';text-decoration-thickness:2px;}' +
+      '#lifeos-pace-flag{position:absolute;display:none;width:4px;border-radius:2px;pointer-events:none;' +
+      'z-index:2147483000;background:' + accent + ';}';
+    if (PACE.markOn) { paceShowMark(); }
+  };
+  window.lifeosPaceSetMark = function (offset, show) {
+    PACE.mark = offset;
+    PACE.markOn = !!show;
+    paceShowMark();
+  };
+  window.lifeosPaceClearMark = function () {
+    PACE.mark = -1;
+    PACE.markOn = false;
+    paceHideMark();
+  };
+  window.lifeosPaceScrollToMark = function () {
+    var line = paceShowMark();
+    if (line) { window.scrollTo(0, Math.max(0, line.top - window.innerHeight * PACE_ANCHOR)); }
+  };
+  window.lifeosPaceStartAt = function (wpm, offset) {
+    if (!paceSupported()) { post({ type: 'pace', state: 'unsupported' }); return; }
+    clearTimeout(PACE.timer);
+    paceFreeze();
+    paceHideMark();
+    PACE.wpm = wpm;
+    PACE.idx = paceIndexAt(offset);
+    PACE.line = null;
+    PACE.running = true;
+    post({ type: 'pace', state: 'running' });
+    paceStep();
+  };
+
   window.lifeosPaceStyle = function (lineColor, wordColor, dark) {
     paceStyle.textContent = '::highlight(lifeos-pace-line){background-color:' + lineColor + ';}' +
       '#lifeos-pace-fill{position:absolute;display:none;width:0;pointer-events:none;border-radius:4px;' +
@@ -395,6 +479,7 @@ private let epubScript = #"""
     paceFreeze();
     PACE.wpm = wpm;
     if (PACE.dirty || !PACE.words) { paceBuild(); }
+    paceHideMark();
     if (fromTop) {
       PACE.idx = 0;
     } else {
@@ -409,12 +494,19 @@ private let epubScript = #"""
   window.lifeosPacePause = function () {
     clearTimeout(PACE.timer);
     paceFreeze();
-    if (PACE.running) { PACE.running = false; post({ type: 'pace', state: 'paused' }); }
+    if (PACE.running) { PACE.running = false; paceReport(); post({ type: 'pace', state: 'paused' }); }
   };
   window.lifeosPaceStop = function () {
     clearTimeout(PACE.timer);
+    var wasActive = PACE.running || PACE.line !== null;
     PACE.running = false;
     paceClear();
+    // Выключили подсветку — на её месте остаётся метка, чтобы знать, откуда продолжить.
+    if (wasActive && PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length) {
+      paceReport();
+      PACE.mark = PACE.words[PACE.idx].offset;
+      paceShowMark();
+    }
   };
   window.lifeosPaceSpeed = function (wpm) { PACE.wpm = wpm; };
   // Для автоматических проверок: текущее слово и строка.
@@ -509,6 +601,7 @@ enum ReaderTheme: String, CaseIterable {
 struct ReaderSettingsSheet: View {
     @Binding var themeSetting: String
     @Binding var fontScale: Int
+    @AppStorage(PaceMarkStore.settingKey) private var rememberPlace = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -561,6 +654,14 @@ struct ReaderSettingsSheet: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: $rememberPlace) {
+                        Label("Запоминать, где остановился", systemImage: "bookmark")
+                    }
+                    .tint(Brand.accent)
+                    Text("Ведущая подсветка оставит метку там, где вы её остановили, а «Продолжить» запустит её с этого места.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 0)
             }
             .padding(20)
@@ -570,7 +671,7 @@ struct ReaderSettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }
         }
-        .presentationDetents([.height(400), .large])
+        .presentationDetents([.height(500), .large])
     }
 }
 
@@ -645,6 +746,12 @@ final class EPUBReaderController {
     @ObservationIgnored private var paceColor = PaceColor.mint
     /// Продолжить подсветку с начала следующей главы после её загрузки.
     @ObservationIgnored private var paceContinueOnLoad = false
+    /// Место остановки подсветки и настройка «Запоминать, где остановился».
+    var paceMark: PaceMark?
+    @ObservationIgnored var rememberPlace = true
+    @ObservationIgnored var onPaceMark: ((PaceMark) -> Void)?
+    /// Запустить подсветку с этого смещения, когда загрузится глава с меткой.
+    @ObservationIgnored private var paceStartOffsetOnLoad: Int?
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -726,7 +833,7 @@ final class EPUBReaderController {
         // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
         // Во время ведущей подсветки прокруткой управляет она сама.
         let scroll = paceState == .running ? "" : "lifeosScrollTo(\(fraction));"
-        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); \(paceStyleScript)\(scroll)")
+        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); \(paceStyleScript)\(markScript)\(scroll)")
     }
 
     // MARK: Ведущая подсветка
@@ -747,10 +854,49 @@ final class EPUBReaderController {
         run("lifeosPacePause();")
     }
 
+    /// Продолжить с места остановки: в этой главе — сразу, в другой — после её загрузки.
+    func paceResume() {
+        guard let mark = paceMark, !isLoading else { return }
+        clearSelection()
+        if mark.spine == spineIndex {
+            run(paceStyleScript + "lifeosPaceStartAt(\(paceWPM), \(mark.offset));")
+        } else {
+            paceStartOffsetOnLoad = mark.offset
+            open(mark.spine)
+        }
+    }
+
+    func setRememberPlace(_ on: Bool) {
+        rememberPlace = on
+        run(on ? markScript : "lifeosPaceClearMark();")
+    }
+
+    func clearPaceMark() {
+        paceMark = nil
+        run("lifeosPaceClearMark();")
+    }
+
+    /// Показать метку, если она в открытой главе.
+    private var markScript: String {
+        let dark = theme.isDark
+        var script = "lifeosPaceMarkStyle(\(Self.quote(PaceMarkStore.bandCSS(dark: dark))), \(Self.quote(PaceMarkStore.accentCSS(dark: dark))));"
+        if rememberPlace, let mark = paceMark, mark.spine == spineIndex {
+            script += "lifeosPaceSetMark(\(mark.offset), true);"
+        } else if rememberPlace {
+            // Метки в этой главе нет, но запоминание включено: метка появится, когда подсветку выключат.
+            script += "lifeosPaceSetMark(-1, true);"
+        } else {
+            script += "lifeosPaceClearMark();"
+        }
+        return script
+    }
+
     func paceStop() {
         paceContinueOnLoad = false
+        paceStartOffsetOnLoad = nil
         paceState = .off
-        run("lifeosPaceStop();")
+        // Метку на месте остановки рисует сам скрипт, если запоминание включено.
+        run("lifeosPaceStop();" + (rememberPlace ? "" : "lifeosPaceClearMark();"))
     }
 
     private var paceStyleScript: String {
@@ -785,9 +931,13 @@ final class EPUBReaderController {
         script += "lifeosReport();"
         script += "lifeosSetRead(\(Self.json(readProvider?(spineIndex) ?? [])));"
         script += paceStyleScript
+        script += markScript
         if paceContinueOnLoad {
             paceContinueOnLoad = false
             script += "lifeosPaceStart(\(paceWPM), true);"
+        } else if let offset = paceStartOffsetOnLoad {
+            paceStartOffsetOnLoad = nil
+            script += "lifeosPaceStartAt(\(paceWPM), \(offset));"
         } else if paceState != .off {
             paceState = .off
         }
@@ -820,6 +970,11 @@ final class EPUBReaderController {
             if let id = (body["id"] as? String).flatMap(UUID.init(uuidString:)) { onTapHighlight?(id) }
         case "pace":
             handlePace(body["state"] as? String)
+        case "paceMark":
+            guard rememberPlace, let offset = (body["offset"] as? NSNumber)?.intValue else { return }
+            let mark = PaceMark(spine: spineIndex, offset: offset, word: body["word"] as? String ?? "")
+            paceMark = mark
+            onPaceMark?(mark)
         default:
             break
         }
@@ -910,6 +1065,7 @@ struct EPUBReaderView: View {
     @AppStorage("paceSpeed") private var paceSpeed = 1.0
     @AppStorage("paceColor") private var paceColorKey = PaceColor.mint.rawValue
     @AppStorage("paceBaseWPM") private var paceBase = PaceSettings.defaultBase
+    @AppStorage(PaceMarkStore.settingKey) private var rememberPlace = true
 
     private var theme: ReaderTheme {
         (ReaderTheme(rawValue: themeSetting) ?? .auto).resolved(colorScheme)
@@ -930,14 +1086,30 @@ struct EPUBReaderView: View {
             EPUBWebView(webView: controller.webView)
             if controller.isLoading { ProgressView() }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if controller.paceState == .off, controller.selection == nil, !controller.isLoading {
-                PaceStartButton { controller.paceStart() }
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 12)
-                    .transition(.scale.combined(with: .opacity))
+        .overlay(alignment: .bottomTrailing) { startOverlay }
+    }
+
+    /// «Запуск», а если есть место остановки — «Продолжить» с него и «Отсюда».
+    @ViewBuilder private var startOverlay: some View {
+        if controller.paceState == .off, controller.selection == nil, !controller.isLoading {
+            Group {
+                if rememberPlace, let mark = controller.paceMark {
+                    PaceResumeButtons(word: mark.word, onResume: { controller.paceResume() },
+                                      onStartHere: { controller.paceStart() }, onClear: clearMark)
+                } else {
+                    PaceStartButton { controller.paceStart() }
+                }
             }
+            .padding(.trailing, 16)
+            .padding(.bottom, 12)
+            .transition(.scale.combined(with: .opacity))
         }
+    }
+
+    private func clearMark() {
+        controller.clearPaceMark()
+        PaceMarkStore.clear(book.uid, .text)
+        Haptics.tap()
     }
 
     private var withChrome: some View {
@@ -979,6 +1151,7 @@ struct EPUBReaderView: View {
             .onChange(of: controller.spineIndex) { _, _ in chapterChanged() }
             .onChange(of: controller.paceState) { _, _ in paceStateChanged() }
             .onChange(of: paceKey) { _, _ in configurePace() }
+            .onChange(of: rememberPlace) { _, on in controller.setRememberPlace(on) }
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
@@ -997,7 +1170,7 @@ struct EPUBReaderView: View {
     @ViewBuilder private var bottomBar: some View {
         if controller.paceState != .off {
             PaceBar(state: controller.paceState, speed: $paceSpeed, colorKey: $paceColorKey, baseWPM: $paceBase,
-                    onToggle: togglePace, onStop: { controller.paceStop() })
+                    rememberPlace: $rememberPlace, onToggle: togglePace, onStop: { controller.paceStop() })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if controller.selection != nil {
             SelectionBar(onHighlight: { makeHighlight(color: $0) },
@@ -1098,6 +1271,11 @@ struct EPUBReaderView: View {
         guard !controller.isConfigured else { return }
         controller.configure(root: book.contentURL, manifest: manifest, theme: theme, fontScale: fontScale)
         configurePace()
+        // Место остановки подсветки: метка появится в своей главе, «Продолжить» запустит с неё.
+        controller.rememberPlace = rememberPlace
+        controller.paceMark = PaceMarkStore.load(book.uid, .text)
+        let uid = book.uid
+        controller.onPaceMark = { PaceMarkStore.save($0, uid, .text) }
         controller.highlightsProvider = { index in
             book.highlightList.filter { $0.pageIndex < 0 && $0.spineIndex == index }
         }
