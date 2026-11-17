@@ -400,21 +400,30 @@ enum BookConverter {
         return result
     }
 
-    private static let headingPattern = try? NSRegularExpression(
-        pattern: #"^(глава|часть|книга|том|раздел|пролог|эпилог|предисловие|послесловие|вступление|заключение|chapter|part|book|prologue|epilogue|introduction)(\s|$|\.)"#,
+    /// «Глава 5», «ЧАСТЬ II», «Chapter 12: …» — слово с номером.
+    private static let numberedHeading = try? NSRegularExpression(
+        pattern: #"^(глава|часть|книга|том|раздел|chapter|part|book)\s+(\d{1,3}|(?-i:[IVXLCDM]{1,7}))(?=$|[\s.:,)—–-])"#,
+        options: [.caseInsensitive])
+    /// «Часть вторая», «Глава третья», «Том первый» — слово с порядковым числительным, и больше ничего.
+    private static let ordinalHeading = try? NSRegularExpression(
+        pattern: #"^(глава|часть|книга|том|раздел)\s+[а-яё]+(ая|ья|ой|ый|ий|ье|ое)\.?$"#, options: [.caseInsensitive])
+    /// «Пролог», «Эпилог», «Предисловие» — одни на строке.
+    private static let standaloneHeading = try? NSRegularExpression(
+        pattern: #"^(пролог|эпилог|предисловие|послесловие|вступление|заключение|prologue|epilogue|introduction|preface|afterword)\.?$"#,
         options: [.caseInsensitive])
 
-    /// Заголовок главы в простом тексте: «Глава 1», «ЧАСТЬ ВТОРАЯ», «IV», «12.».
+    /// Заголовок главы в простом тексте: «Глава 1», «ЧАСТЬ ВТОРАЯ», «Пролог», «IV», «12.».
+    /// Строка, которая просто начинается со слова «глава» («глава семьи сказал…»), заголовком не считается.
     static func isHeading(_ line: String) -> Bool {
         let text = line.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, text.count <= 80 else { return false }
         if text.range(of: #"^[IVXLC]{1,7}\.?$"#, options: .regularExpression) != nil { return true }
         if text.range(of: #"^\d{1,3}\.?$"#, options: .regularExpression) != nil { return true }
-        guard let pattern = headingPattern else { return false }
         let range = NSRange(text.startIndex..., in: text)
-        guard pattern.firstMatch(in: text, range: range) != nil else { return false }
-        // «Глава из книги о…» в середине текста — обычная фраза: у заголовка нет точки в конце длинного текста.
-        return text.count <= 60 || !text.hasSuffix(".")
+        for pattern in [numberedHeading, ordinalHeading, standaloneHeading] {
+            if let pattern, pattern.firstMatch(in: text, range: range) != nil { return true }
+        }
+        return false
     }
 
     /// Разделитель сцен: «* * *», «***», «———».

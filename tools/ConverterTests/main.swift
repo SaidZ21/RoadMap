@@ -187,6 +187,10 @@ do {
     expect(BookConverter.isHeading("IV"), "IV")
     expect(BookConverter.isHeading("12."), "12.")
     expect(!BookConverter.isHeading("Главный герой вошёл в комнату."), "not heading: sentence")
+    expect(!BookConverter.isHeading("глава была достаточно длинной для проверки разбиения. Это предложение"), "not heading: wrapped line")
+    expect(!BookConverter.isHeading("Часть денег он отдал брату"), "not heading: часть денег")
+    expect(BookConverter.isHeading("Глава 1. Утро") && BookConverter.isHeading("Часть II") && BookConverter.isHeading("Глава третья"), "numbered/ordinal headings")
+    expect(BookConverter.isHeading("Пролог") && BookConverter.isHeading("ЭПИЛОГ."), "standalone headings")
     expect(!BookConverter.isHeading("Глава семьи долго молчал, а потом сказал всем, что завтра они уезжают из этого города навсегда."), "not heading: long")
 }
 
