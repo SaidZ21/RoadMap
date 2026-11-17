@@ -101,7 +101,7 @@ enum NoteKind: String, CaseIterable, Sendable {
 }
 
 enum BookFormat: String, Sendable {
-    case pdf, epub
+    case pdf, epub, fb2, txt, rtf, docx, html
     var title: String { rawValue.uppercased() }
 }
 

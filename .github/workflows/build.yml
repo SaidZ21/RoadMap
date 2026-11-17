@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', 'Config/**', '.github/workflows/build.yml']
+    paths: ['LifeOS/**', 'LifeOS.xcodeproj/**', 'Config/**', 'tools/**', '.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       screenshots:
@@ -31,6 +31,12 @@ jobs:
         run: |
           swiftc LifeOS/Core/Services/CardImportParser.swift tools/ParserTests/main.swift -o parser-tests
           ./parser-tests
+
+      - name: Converter tests (FB2, TXT, DOCX import)
+        run: |
+          swiftc LifeOS/Core/Services/BookConverter.swift LifeOS/Core/Services/EPUBParser.swift \
+            LifeOS/Core/Services/ZipArchive.swift tools/ConverterTests/main.swift -o converter-tests
+          ./converter-tests
 
       - name: Build unsigned IPA (Release, for Sideloadly / AltStore)
         run: |
@@ -171,6 +177,8 @@ jobs:
 
           # Главная функция: выделение текста в книге и сохранение цитаты в избранное
           launch -startTab 1 -startBook epub; sleep 12; shot 07-reader-epub-honest-progress; cpu reader-epub
+          launch -startTab 1 -startBook epub -readerPaged NO; sleep 6; shot 07a-reader-epub-scroll-mode
+          launch -startTab 1 -startBook fb2; sleep 8; shot 07b-reader-fb2-pages
           launch -startTab 1 -startBook epub -demoSelect YES; sleep 5; shot 08-reader-epub-selection
           launch -startTab 1 -startBook epub -demoSelect YES -demoFavorite YES; sleep 5; shot 09-reader-epub-saved
           launch -startTab 1 -startBook pdf; sleep 5; shot 10-reader-pdf-text-mode

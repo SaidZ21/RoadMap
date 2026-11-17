@@ -145,7 +145,7 @@ struct TopBooksView: View {
         .searchable(text: $search, prompt: "Название или автор")
         .navigationTitle("Топ книг мира")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.epub, .pdf]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: UTType.bookTypes) { result in
             guard let book = importing else { return }
             importing = nil
             if case .success(let url) = result { importFile(url, as: book) }
@@ -181,7 +181,7 @@ struct TopBooksView: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(catalog.count) книг, которые стоит прочитать").font(.headline).fontDesign(.serif)
-                Text("Русская и зарубежная литература, фантастика и нон-фикшн. **\(freeCount)** книг в общественном достоянии — они скачиваются бесплатно с Викитеки. Остальные защищены авторским правом: их можно купить в магазине, а файл EPUB или PDF добавить сюда кнопкой «У меня есть файл».")
+                Text("Русская и зарубежная литература, фантастика и нон-фикшн. **\(freeCount)** книг в общественном достоянии — они скачиваются бесплатно с Викитеки. Остальные защищены авторским правом: их можно купить в магазине, а файл EPUB, FB2 или PDF добавить сюда кнопкой «У меня есть файл».")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)

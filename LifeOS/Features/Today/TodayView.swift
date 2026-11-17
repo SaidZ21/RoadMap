@@ -271,7 +271,7 @@ struct TodayView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("С чего начать").font(.title3.weight(.semibold)).fontDesign(.serif)
-            welcomeRow("books.vertical", "Импортируйте книгу в формате EPUB или PDF во вкладке «Библиотека»")
+            welcomeRow("books.vertical", "Добавьте книгу (EPUB, FB2, PDF, TXT…) во вкладке «Библиотека»")
             welcomeRow("star", "Выделяйте в книге важное и сохраняйте цитаты в избранное")
             welcomeRow("character.book.closed", "Добавляйте китайские слова во вкладке «Слова» и повторяйте их")
             welcomeRow("figure.walk", "Честное чтение и повторение слов двигают персонажа по маршруту")

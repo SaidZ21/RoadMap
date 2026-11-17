@@ -47,7 +47,7 @@ struct LibraryView: View {
                 if books.isEmpty {
                     VStack(spacing: 0) {
                         EmptyStateView(symbol: "books.vertical", title: "Библиотека пуста",
-                                       message: "Импортируйте книги в формате EPUB или PDF из приложения «Файлы» или выберите из подборки лучших книг мира.",
+                                       message: "Импортируйте книги EPUB, FB2, PDF, TXT, DOCX или RTF из приложения «Файлы» или выберите из подборки лучших книг мира.",
                                        actionTitle: "Импортировать книгу") { showImporter = true }
                         NavigationLink {
                             TopBooksView()
@@ -89,7 +89,7 @@ struct LibraryView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf, .epub], allowsMultipleSelection: true) { result in
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: UTType.bookTypes, allowsMultipleSelection: true) { result in
                 switch result {
                 case .success(let urls): importBooks(urls)
                 case .failure(let error): importErrors = [error.localizedDescription]

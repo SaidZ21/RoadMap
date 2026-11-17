@@ -1,6 +1,7 @@
 import Foundation
 import PDFKit
 import UIKit
+import UniformTypeIdentifiers
 
 struct ImportedBook: Sendable {
     let uid: UUID
@@ -16,10 +17,22 @@ enum ImportError: LocalizedError {
     case unsupported, unreadablePDF, lockedPDF
     var errorDescription: String? {
         switch self {
-        case .unsupported: "Формат не поддерживается. Импортируйте EPUB или PDF."
+        case .unsupported: "Формат не поддерживается. Подойдут книги EPUB, FB2 (и FB2 в ZIP), PDF, TXT, RTF, DOCX и HTML."
         case .unreadablePDF: "PDF повреждён или не читается."
         case .lockedPDF: "PDF защищён паролем."
         }
+    }
+}
+
+extension UTType {
+    /// Типы файлов, которые можно выбрать при импорте книги. FB2 и FBZ — по расширению:
+    /// система знает их, только если они объявлены (у нас — в Info.plist) или другим приложением.
+    static var bookTypes: [UTType] {
+        var types: [UTType] = [.epub, .pdf, .plainText, .rtf, .html, .zip]
+        for ext in ["fb2", "fbz", "docx", "txt", "htm"] {
+            if let type = UTType(filenameExtension: ext), !types.contains(type) { types.append(type) }
+        }
+        return types
     }
 }
 
@@ -43,6 +56,7 @@ enum BookImporter {
             switch try detectFormat(source) {
             case .pdf: return try importPDF(source, uid: uid, directory: directory)
             case .epub: return try importEPUB(source, uid: uid, directory: directory)
+            case let format: return try importConverted(source, format: format, uid: uid, directory: directory)
             }
         } catch {
             // Неудачный импорт не оставляет мусора на диске.
@@ -55,13 +69,34 @@ enum BookImporter {
         switch url.pathExtension.lowercased() {
         case "pdf": return .pdf
         case "epub": return .epub
+        case "fb2": return .fb2
+        case "txt", "text": return .txt
+        case "rtf": return .rtf
+        case "docx": return .docx
+        case "html", "htm", "xhtml": return .html
+        case "fbz", "zip": return try zipFormat(url)
         default: break
         }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let head = try handle.read(upToCount: 4) ?? Data()
+        let head = try handle.read(upToCount: 4096) ?? Data()
         if head.starts(with: [0x25, 0x50, 0x44, 0x46]) { return .pdf }
-        if head.starts(with: [0x50, 0x4b]) { return .epub }
+        if head.starts(with: [0x50, 0x4b]) { return try zipFormat(url) }
+        if head.starts(with: Array("{\\rtf".utf8)) { return .rtf }
+        let text = String(decoding: head, as: UTF8.self).lowercased()
+        if text.contains("<fictionbook") { return .fb2 }
+        if text.contains("<html") || text.contains("<!doctype html") { return .html }
+        // Файл без расширения, похожий на текст: нет нулевых байтов.
+        if !head.isEmpty, !head.contains(0) { return .txt }
+        throw ImportError.unsupported
+    }
+
+    /// ZIP: EPUB, документ Word или запакованная FB2 (.fb2.zip, .fbz).
+    private static func zipFormat(_ url: URL) throws -> BookFormat {
+        let archive = try ZipArchive(url: url)
+        if archive.entry(named: "META-INF/container.xml") != nil || archive.entry(named: "mimetype") != nil { return .epub }
+        if archive.entry(named: "word/document.xml") != nil { return .docx }
+        if archive.entries.contains(where: { $0.path.lowercased().hasSuffix(".fb2") }) { return .fb2 }
         throw ImportError.unsupported
     }
 
@@ -110,6 +145,53 @@ enum BookImporter {
         }
         return ImportedBook(uid: uid, title: info.title.isEmpty ? fallbackTitle(source) : info.title, author: info.author,
                             format: .epub, fileName: "", coverName: coverName, pageCount: info.manifest.spine.count)
+    }
+
+    /// Форматы, которые преобразуются в главы HTML для текстовой читалки (см. BookConverter).
+    private static func importConverted(_ source: URL, format: BookFormat, uid: UUID, directory: URL) throws -> ImportedBook {
+        let content = directory.appendingPathComponent("content", isDirectory: true)
+        let title = fallbackTitle(source)
+        let book: ConvertedBook
+        switch format {
+        case .fb2:
+            book = try BookConverter.convertFB2(try fb2Data(source), fallbackTitle: title, to: content)
+        case .docx:
+            book = try BookConverter.convertDOCX(try ZipArchive(url: source), fallbackTitle: title, to: content)
+        case .rtf:
+            // RTF разбирает система; абзацы — строки полученного текста.
+            let text = try NSAttributedString(url: source, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                              documentAttributes: nil).string
+            book = try BookConverter.convertText(text, title: title, to: content, linesAreParagraphs: true)
+        case .html:
+            book = try BookConverter.convertHTML(try Data(contentsOf: source), fallbackTitle: title, to: content)
+        default:
+            book = try BookConverter.convertText(BookConverter.decodeText(try Data(contentsOf: source)), title: title, to: content)
+        }
+        try JSONEncoder().encode(book.manifest).write(to: directory.appendingPathComponent("manifest.json"))
+
+        var coverName = ""
+        if let path = book.coverPath {
+            let ext = (path as NSString).pathExtension
+            let name = "cover." + (ext.isEmpty ? "jpg" : ext)
+            if (try? FileManager.default.copyItem(at: content.appendingPathComponent(path), to: directory.appendingPathComponent(name))) != nil {
+                coverName = name
+            }
+        }
+        return ImportedBook(uid: uid, title: book.title, author: book.author, format: format, fileName: "",
+                            coverName: coverName, pageCount: book.manifest.spine.count)
+    }
+
+    /// FB2 или FB2 внутри ZIP (.fb2.zip, .fbz) — берётся самый большой файл .fb2 архива.
+    private static func fb2Data(_ source: URL) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: source)
+        let head = try handle.read(upToCount: 2) ?? Data()
+        try? handle.close()
+        guard head.starts(with: [0x50, 0x4b]) else { return try Data(contentsOf: source) }
+        let archive = try ZipArchive(url: source)
+        guard let entry = archive.entries.filter({ $0.path.lowercased().hasSuffix(".fb2") }).max(by: { $0.uncompressedSize < $1.uncompressedSize }) else {
+            throw ImportError.unsupported
+        }
+        return try archive.extract(entry)
     }
 
     static func loadManifest(for directory: URL) -> EPUBManifest? {

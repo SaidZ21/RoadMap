@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 import WebKit
 
-/// Скрипт, внедряемый в каждую главу: оформление, отслеживание позиции и выделения,
-/// наложение сохранённых подсветок по смещениям в тексте главы.
+/// Скрипт, внедряемый в каждую главу: оформление и раскладка (лента или страницы), отслеживание позиции
+/// и выделения, наложение сохранённых подсветок по смещениям в тексте главы, ведущая подсветка, сноски.
 private let epubScript = #"""
 (function () {
   if (window.lifeosReady) { return; }
@@ -16,14 +16,33 @@ private let epubScript = #"""
   head.appendChild(meta);
   var style = document.createElement('style');
   head.appendChild(style);
+  // Раскладка страницами — отдельным стилем после основного: его правила перекрывают ленту.
+  var layoutStyle = document.createElement('style');
+  head.appendChild(layoutStyle);
+
+  // ----- Раскладка: «лента» (вертикальная прокрутка главы) или «страницы» (колонки CSS, листание по горизонтали).
+  // Страница — ровно ширина экрана: на телефоне одна колонка, на широком экране две.
+  var LAYOUT = { paged: false, bottom: 64, W: 0, H: 0, cols: 1, side: 22, top: 20, pages: 1,
+                 anchor: -1, touching: false, hadSelection: false, anim: 0, animTarget: -1, deferred: false };
+
+  // Перенос слов работает, только если известен язык текста.
+  function ensureLang() {
+    var root = document.documentElement;
+    if (root.getAttribute('lang') || root.getAttribute('xml:lang') || !document.body) { return; }
+    var sample = (document.body.textContent || '').slice(0, 4000);
+    if (/[а-яё]/i.test(sample)) { root.setAttribute('lang', 'ru'); }
+    else if (/[a-z]{3}/i.test(sample)) { root.setAttribute('lang', 'en'); }
+  }
 
   window.lifeosSetTheme = function (bg, fg, link, force, scale) {
+    var anchor = LAYOUT.anchor;
     var css = 'html{-webkit-text-size-adjust:' + scale + '% !important;background:' + bg + ' !important;}' +
       'body{background:' + bg + ' !important;color:' + fg + ' !important;margin:0 auto !important;' +
       'padding:16px 22px 220px 22px !important;line-height:1.65 !important;word-wrap:break-word;' +
       'overflow-wrap:break-word;max-width:44em !important;width:auto !important;height:auto !important;' +
       '-webkit-column-count:auto !important;-webkit-user-select:text;font-family:ui-serif,"New York",Georgia,serif;}' +
-      'p{text-indent:1.6em !important;margin-top:0 !important;margin-bottom:0.35em !important;}' +
+      'p{text-indent:1.6em !important;margin-top:0 !important;margin-bottom:0.35em !important;' +
+      'text-align:justify;-webkit-hyphens:auto;hyphens:auto;}' +
       'h1+p,h2+p,h3+p,h4+p,blockquote p,li p,td p{text-indent:0 !important;}' +
       'img,svg,video{max-width:100% !important;height:auto !important;}' +
       'pre{white-space:pre-wrap;}table{max-width:100%;}' +
@@ -34,7 +53,152 @@ private let epubScript = #"""
       css += 'body *:not(.lifeos-hl):not(a){color:' + fg + ' !important;background-color:transparent !important;}';
     }
     style.textContent = css;
+    ensureLang();
+    relayout(anchor);
   };
+
+  // Вид листания и нижнее поле страницы (под кнопкой запуска подсветки).
+  window.lifeosSetLayout = function (paged, bottom) {
+    var anchor = LAYOUT.anchor;
+    LAYOUT.paged = !!paged;
+    LAYOUT.bottom = bottom;
+    relayout(anchor);
+  };
+
+  function relayout(anchor) {
+    if (!document.body) { return; }
+    if (LAYOUT.paged) {
+      var W = document.documentElement.clientWidth || window.innerWidth, H = window.innerHeight;
+      var cols = W >= 700 ? 2 : 1, side = W >= 700 ? 36 : 22, top = LAYOUT.top, bottom = LAYOUT.bottom;
+      LAYOUT.W = W; LAYOUT.H = H; LAYOUT.cols = cols; LAYOUT.side = side;
+      var columnHeight = Math.max(120, H - top - bottom);
+      layoutStyle.textContent =
+        'html{height:' + H + 'px !important;overflow:visible !important;}' +
+        'body{display:block !important;box-sizing:border-box !important;width:' + W + 'px !important;' +
+        'max-width:none !important;min-width:0 !important;height:' + H + 'px !important;margin:0 !important;' +
+        'padding:' + top + 'px ' + side + 'px ' + bottom + 'px ' + side + 'px !important;overflow:visible !important;' +
+        '-webkit-column-count:' + cols + ' !important;column-count:' + cols + ' !important;' +
+        '-webkit-column-gap:' + (2 * side) + 'px !important;column-gap:' + (2 * side) + 'px !important;' +
+        '-webkit-column-fill:auto !important;column-fill:auto !important;}' +
+        'img,svg,video{max-height:' + columnHeight + 'px !important;object-fit:contain;}' +
+        'h1,h2,h3,h4,h5,h6{-webkit-column-break-after:avoid;break-after:avoid;}' +
+        'img,figure,tr{-webkit-column-break-inside:avoid;break-inside:avoid;}' +
+        'p{orphans:2;widows:2;}';
+      measureAndTame();
+    } else {
+      layoutStyle.textContent = '';
+      document.documentElement.style.minWidth = '';
+      LAYOUT.W = document.documentElement.clientWidth || window.innerWidth;
+      LAYOUT.H = window.innerHeight;
+      LAYOUT.pages = 1;
+    }
+    PACE.line = null;
+    // Слои подсветки стоят в координатах прежней раскладки: заливка скрывается до следующего слова,
+    // метка остановки встаёт на новое место.
+    if (PACE.fill && !PACE.running) { PACE.fill.style.display = 'none'; }
+    if (PACE.markOn) { paceShowMark(); }
+    if (anchor >= 0) { revealOffset(anchor); }
+  }
+
+  // Число страниц — по пустому маркеру в конце главы: номер колонки, в которую он попал.
+  function endMarker() {
+    var el = document.getElementById('lifeos-end');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'lifeos-end';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = 'display:block;height:0;margin:0;padding:0;border:0;';
+    }
+    if (el.parentNode !== document.body || el.nextSibling) { document.body.appendChild(el); }
+    return el;
+  }
+  function measure() {
+    if (!LAYOUT.paged || !document.body || !LAYOUT.W) { return; }
+    var r = endMarker().getBoundingClientRect();
+    var step = LAYOUT.W / LAYOUT.cols;
+    var column = Math.max(0, Math.round((r.left + window.scrollX - LAYOUT.side) / step));
+    // Маркер в начале пустой страницы (текст закончился ровно в конце предыдущей) — такой страницы нет.
+    if (column > 0 && column % LAYOUT.cols === 0 && r.top <= LAYOUT.top + 1) { column -= 1; }
+    LAYOUT.pages = Math.floor(column / LAYOUT.cols) + 1;
+    document.documentElement.style.minWidth = (LAYOUT.pages * LAYOUT.W) + 'px';
+  }
+  // Широкие элементы (оглавления-таблицы с отточиями из неразрывных пробелов, блоки с заданной шириной)
+  // вылезали бы на соседние страницы. Блоки ужимаются до ширины колонки, широкая таблица обрезается
+  // по краю колонки (overflow-x: clip не мешает делить её по страницам). Текст не меняется.
+  function tameOverflow() {
+    var limit = LAYOUT.W / LAYOUT.cols - 2 * LAYOUT.side + 2;
+    var all = document.body.getElementsByTagName('*'), wide = [], fixed = 0, i;
+    for (i = 0; i < all.length; i++) { if (all[i].offsetWidth > limit) { wide.push(all[i]); } }
+    wide.forEach(function (el) {
+      var display = getComputedStyle(el).display;
+      if (display === 'table' || display === 'inline-table') {
+        el.style.setProperty('display', 'block', 'important');
+      } else if (!/^(block|flex|grid|list-item|inline-block|flow-root)$/.test(display) || (el.closest && el.closest('table'))) {
+        return;
+      }
+      el.style.setProperty('max-width', '100%', 'important');
+      el.style.setProperty('overflow-x', 'clip', 'important');
+      fixed += 1;
+    });
+    return fixed;
+  }
+  function measureAndTame() {
+    measure();
+    if (document.documentElement.scrollWidth > LAYOUT.pages * LAYOUT.W + 1 && tameOverflow() > 0) { measure(); }
+  }
+  var measureTimer = null;
+  function scheduleMeasure() {
+    if (!LAYOUT.paged) { return; }
+    clearTimeout(measureTimer);
+    measureTimer = setTimeout(function () {
+      var page = currentPage();
+      measureAndTame();
+      if (page > LAYOUT.pages - 1) { goPage(LAYOUT.pages - 1, 0); }
+      window.lifeosReport();
+    }, 120);
+  }
+  document.addEventListener('load', function (e) {
+    if (e.target && e.target.tagName && e.target.tagName.toUpperCase() === 'IMG') { scheduleMeasure(); }
+  }, true);
+  window.addEventListener('load', scheduleMeasure);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(scheduleMeasure); }
+
+  function currentPage() { return LAYOUT.W ? Math.max(0, Math.round(window.scrollX / LAYOUT.W)) : 0; }
+  function pageOfX(x) { return Math.max(0, Math.min(LAYOUT.pages - 1, Math.floor((x + 1) / LAYOUT.W))); }
+  function goPage(page, ms) {
+    page = Math.max(0, Math.min(LAYOUT.pages - 1, page));
+    var x = page * LAYOUT.W;
+    // Уже листается на эту страницу — анимация не начинается заново.
+    if (ms && LAYOUT.animTarget === x) { return; }
+    cancelAnimationFrame(LAYOUT.anim);
+    LAYOUT.animTarget = -1;
+    if (!ms || Math.abs(window.scrollX - x) < 1) { window.scrollTo(x, 0); return; }
+    var from = window.scrollX, delta = x - from, t0 = null;
+    LAYOUT.animTarget = x;
+    function frame(t) {
+      if (t0 === null) { t0 = t; }
+      var p = Math.min(1, (t - t0) / ms);
+      var e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      window.scrollTo(from + delta * e, 0);
+      if (p < 1) { LAYOUT.anim = requestAnimationFrame(frame); } else { LAYOUT.animTarget = -1; }
+    }
+    LAYOUT.anim = requestAnimationFrame(frame);
+  }
+  // Показать место в тексте: в ленте — прокруткой, в страницах — открыть страницу с ним.
+  function revealRect(rect, center) {
+    if (!rect) { return; }
+    if (LAYOUT.paged) {
+      goPage(pageOfX(rect.left + window.scrollX), 0);
+    } else if (center) {
+      window.scrollTo(0, Math.max(0, rect.top + window.scrollY - window.innerHeight / 2 + rect.height / 2));
+    } else {
+      window.scrollTo(0, Math.max(0, rect.top + window.scrollY - 12));
+    }
+  }
+  function elementRect(el) {
+    var rects = el.getClientRects();
+    return rects.length ? rects[0] : el.getBoundingClientRect();
+  }
 
   // Только для автоматических скриншотов: выделяет начало первого длинного абзаца.
   window.lifeosDemoSelect = function () {
@@ -56,34 +220,128 @@ private let epubScript = #"""
 
   function maxScroll() { return document.documentElement.scrollHeight - window.innerHeight; }
   function fraction() {
+    if (LAYOUT.paged) {
+      return LAYOUT.pages <= 1 ? 1 : Math.min(1, Math.max(0, currentPage() / (LAYOUT.pages - 1)));
+    }
     var max = maxScroll();
     return max <= 4 ? 1 : Math.min(1, Math.max(0, window.scrollY / max));
   }
-  window.lifeosReport = function () { post({ type: 'scroll', fraction: fraction() }); };
-  window.lifeosScrollTo = function (f) { lastFraction = f; window.scrollTo(0, Math.max(0, maxScroll()) * f); };
+  window.lifeosReport = function () {
+    if (!resizing) { LAYOUT.anchor = firstVisibleOffset(); }
+    post({ type: 'scroll', fraction: fraction(), page: currentPage(), pages: LAYOUT.paged ? LAYOUT.pages : 0, width: LAYOUT.W });
+  };
+  window.lifeosScrollTo = function (f) {
+    lastFraction = f;
+    if (LAYOUT.paged) { goPage(Math.round(Math.min(1, Math.max(0, f)) * (LAYOUT.pages - 1)), 0); return; }
+    window.scrollTo(0, Math.max(0, maxScroll()) * f);
+  };
   window.lifeosScrollToHighlight = function (id) {
     var el = document.querySelector('[data-hid="' + id + '"]');
-    if (el) { el.scrollIntoView({ block: 'center' }); }
+    if (el) { revealRect(elementRect(el), true); }
   };
   window.lifeosScrollToAnchor = function (id) {
     var el = document.getElementById(id) || document.getElementsByName(id)[0];
-    if (el) { el.scrollIntoView(); }
+    if (el) { revealRect(elementRect(el), false); }
   };
+  window.lifeosGoPage = function (page) { goPage(page, 0); window.lifeosReport(); };
 
-  // При повороте экрана высота страницы меняется: место чтения восстанавливается по доле прокрутки.
-  var lastFraction = 0, resizing = false, resizeTimer = null;
+  // При повороте экрана или смене высоты раскладка пересчитывается, а место чтения восстанавливается
+  // по первому слову на экране (доля прокрутки после смены раскладки указывает на другой текст).
+  var lastFraction = 0, resizing = false, resizeTimer = null, resizeAnchor = -1;
   window.addEventListener('resize', function () {
+    if (!resizing) { resizeAnchor = LAYOUT.anchor; }
     resizing = true;
+    PACE.line = null;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { window.lifeosScrollTo(lastFraction); resizing = false; window.lifeosReport(); }, 200);
+    resizeTimer = setTimeout(resized, 200);
   });
+  function resized() {
+    resizing = false;
+    var W = document.documentElement.clientWidth || window.innerWidth, H = window.innerHeight;
+    // В ленте смена высоты (панель снизу) текст не переносит заново — место чтения не трогается.
+    if (W === LAYOUT.W && (!LAYOUT.paged || Math.abs(H - LAYOUT.H) < 2)) {
+      LAYOUT.H = LAYOUT.paged ? LAYOUT.H : H;
+      LAYOUT.deferred = false;
+      window.lifeosReport();
+      return;
+    }
+    // Пока выделен текст, страницы не перестраиваются: иначе выделение уехало бы на другую страницу.
+    var s = window.getSelection();
+    if (LAYOUT.paged && W === LAYOUT.W && s && !s.isCollapsed) { LAYOUT.deferred = true; return; }
+    LAYOUT.deferred = false;
+    var target = (PACE.running && PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length)
+      ? PACE.words[PACE.idx].offset : resizeAnchor;
+    relayout(-1);
+    if (target >= 0) { revealOffset(target); } else { window.lifeosScrollTo(lastFraction); }
+    window.lifeosReport();
+  }
 
-  var scrollTimer = null;
+  var scrollTimer = null, endTimer = null;
   window.addEventListener('scroll', function () {
     if (!resizing) { lastFraction = fraction(); }
+    clearTimeout(endTimer);
+    endTimer = setTimeout(scrollEnded, 160);
     if (scrollTimer) { return; }
     scrollTimer = setTimeout(function () { scrollTimer = null; window.lifeosReport(); }, 250);
   }, { passive: true });
+  // Страница могла остановиться не ровно (прокрутка при выделении текста) — выравнивается по ближайшей.
+  function scrollEnded() {
+    if (!LAYOUT.paged || LAYOUT.touching || resizing) { return; }
+    var x = currentPage() * LAYOUT.W;
+    if (Math.abs(window.scrollX - x) > 1 || window.scrollY !== 0) { window.scrollTo(x, 0); }
+    window.lifeosReport();
+  }
+
+  // Касание края страницы листает: левая треть — назад, правая — вперёд. Ссылки, выделения
+  // и сохранённые подсветки обрабатываются как обычно.
+  var tap = null;
+  function inside(el, name) {
+    while (el && el !== document.body && el.nodeType === 1) {
+      if (el.localName === name) { return el; }
+      el = el.parentNode;
+    }
+    return null;
+  }
+  function inHighlight(el) {
+    while (el && el !== document.body) {
+      if (el.getAttribute && el.getAttribute('data-hid')) { return true; }
+      el = el.parentNode;
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function (e) {
+    LAYOUT.touching = true;
+    var s = window.getSelection();
+    LAYOUT.hadSelection = !!(s && !s.isCollapsed);
+    if (e.touches && e.touches.length === 1) {
+      var t = e.touches[0];
+      tap = { x: t.clientX, y: t.clientY, time: Date.now(), sx: window.scrollX, target: e.target };
+    } else {
+      tap = null;
+    }
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!tap || !e.touches || !e.touches.length) { return; }
+    var t = e.touches[0];
+    if (Math.abs(t.clientX - tap.x) > 10 || Math.abs(t.clientY - tap.y) > 10) { tap = null; }
+  }, { passive: true, capture: true });
+  function touchEnded(e) {
+    if (e.touches && e.touches.length) { return; }
+    LAYOUT.touching = false;
+    clearTimeout(endTimer);
+    endTimer = setTimeout(scrollEnded, 160);
+    var t = tap;
+    tap = null;
+    if (e.type !== 'touchend' || !t || !LAYOUT.paged || LAYOUT.hadSelection) { return; }
+    if (Date.now() - t.time > 350 || Math.abs(window.scrollX - t.sx) > 4) { return; }
+    if (inside(t.target, 'a') || inHighlight(t.target)) { return; }
+    var s = window.getSelection();
+    if (s && !s.isCollapsed) { return; }
+    var w = window.innerWidth;
+    if (t.x < w * 0.3) { post({ type: 'turn', delta: -1 }); } else if (t.x > w * 0.7) { post({ type: 'turn', delta: 1 }); }
+  }
+  document.addEventListener('touchend', touchEnded, { passive: true, capture: true });
+  document.addEventListener('touchcancel', touchEnded, { passive: true, capture: true });
 
   function selectionInfo() {
     var s = window.getSelection();
@@ -100,7 +358,12 @@ private let epubScript = #"""
   var selectionTimer = null;
   document.addEventListener('selectionchange', function () {
     clearTimeout(selectionTimer);
-    selectionTimer = setTimeout(function () { post({ type: 'selection', info: selectionInfo() }); }, 200);
+    selectionTimer = setTimeout(function () {
+      var info = selectionInfo();
+      post({ type: 'selection', info: info });
+      // Выделение снято — отложенная перестройка страниц (высота экрана менялась под панелью).
+      if (!info && LAYOUT.deferred) { resized(); }
+    }, 200);
   });
   window.lifeosClearSelection = function () { var s = window.getSelection(); if (s) { s.removeAllRanges(); } };
 
@@ -159,7 +422,7 @@ private let epubScript = #"""
       var text = (el.textContent || '').trim();
       if (!text) { continue; }
       var w = text.split(/\s+/).length;
-      var cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+      var cjk = (text.match(/[㐀-鿿]/g) || []).length;
       if (cjk > w) { w = Math.ceil(cjk / 1.5); }
       el.lifeosIndex = blocks.length;
       blocks.push(el); blockWords.push(Math.max(1, w)); totalWords += Math.max(1, w);
@@ -201,13 +464,14 @@ private let epubScript = #"""
 
   // Ведущая подсветка как телесуфлёр: текущая строка держится на одном уровне экрана и мягко подсвечена,
   // по ней непрерывно скользит заливка до конца текущего слова; при переходе на новую строку
-  // текст плавно уезжает вверх на одну строку. DOM книги не меняется (CSS Custom Highlight API
-  // и отдельный слой поверх текста), поэтому смещения сохранённых выделений остаются верными.
+  // текст плавно уезжает вверх на одну строку (в режиме страниц — перелистывается страница).
+  // DOM книги не меняется (CSS Custom Highlight API и отдельный слой поверх текста),
+  // поэтому смещения сохранённых выделений остаются верными.
   var paceStyle = document.createElement('style');
   head.appendChild(paceStyle);
   var paceMarkStyle = document.createElement('style');
   head.appendChild(paceMarkStyle);
-  var CJK = '㐀-鿿豈-﫿぀-ヿ';
+  var CJK = '㐀-鿿豈-﫿぀-ヿ';
   var WORD_RE = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
   var CJK_RE = new RegExp('[' + CJK + ']');
   var PACE_ANCHOR = 0.33;
@@ -220,7 +484,7 @@ private let epubScript = #"""
     var words = [], offset = 0, node;
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: function (n) {
-        var p = n.parentNode ? n.parentNode.nodeName : '';
+        var p = n.parentNode ? String(n.parentNode.nodeName).toUpperCase() : '';
         return (p === 'SCRIPT' || p === 'STYLE' || p === 'NOSCRIPT' || p === 'TITLE') ? 2 : 1;
       }
     });
@@ -249,12 +513,41 @@ private let epubScript = #"""
     r.setEnd(w.node, w.end);
     return r;
   }
+  // Прямоугольник слова — его первая часть: слово с переносом лежит на двух строках (или страницах).
   function paceRect(i) {
-    var rect = paceRange(PACE.words[i]).getBoundingClientRect();
-    return (rect.width > 0 && rect.height > 0) ? rect : null;
+    var rects = paceRange(PACE.words[i]).getClientRects();
+    for (var k = 0; k < rects.length; k++) {
+      if (rects[k].width > 0 && rects[k].height > 0) { return rects[k]; }
+    }
+    return null;
+  }
+  // Колонка, в которой лежит слово (в ленте всегда 0): строка не может переходить в соседнюю колонку.
+  function columnOf(rect) {
+    return LAYOUT.paged ? Math.floor((rect.left + rect.width / 2 + window.scrollX) / (LAYOUT.W / LAYOUT.cols)) : 0;
   }
   function sameLine(a, b) {
     return a && b && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < Math.min(a.height, b.height) * 0.6;
+  }
+  // Слово на экране или после него (в ленте — ниже верха экрана, в страницах — на текущей странице или дальше).
+  function atOrAfterScreen(rect) { return LAYOUT.paged ? rect.right > 2 : rect.bottom > 8; }
+  function onScreen(rect) {
+    return LAYOUT.paged ? (rect.right > 0 && rect.left < LAYOUT.W) : (rect.bottom > 0 && rect.top < window.innerHeight);
+  }
+
+  // Первое слово на экране и место в тексте по нему.
+  function firstVisibleOffset() {
+    if (!document.body) { return -1; }
+    if (PACE.dirty || !PACE.words) { paceBuild(); }
+    if (!PACE.words.length) { return -1; }
+    var i = paceFirstVisible();
+    return i < PACE.words.length ? PACE.words[i].offset : PACE.words[PACE.words.length - 1].offset;
+  }
+  function revealOffset(offset) {
+    if (offset < 0) { return; }
+    if (PACE.dirty || !PACE.words) { paceBuild(); }
+    var words = PACE.words, i = paceIndexAt(offset), rect = null;
+    while (i < words.length && !(rect = paceRect(i))) { i++; }
+    revealRect(rect, false);
   }
 
   function paceDuration(w) {
@@ -269,16 +562,17 @@ private let epubScript = #"""
   // Строка текущего слова: границы в координатах документа (не зависят от прокрутки).
   function paceLine(i, rect) {
     var words = PACE.words, first = i, last = i, k, top = rect.top, bottom = rect.bottom, left = rect.left, right = rect.right;
+    var column = columnOf(rect);
     for (k = i - 1; k >= 0 && k > i - 80; k--) {
       var rk = paceRect(k);
       if (!rk) { continue; }
-      if (!sameLine(rk, rect)) { break; }
+      if (!sameLine(rk, rect) || columnOf(rk) !== column) { break; }
       first = k; left = Math.min(left, rk.left); top = Math.min(top, rk.top); bottom = Math.max(bottom, rk.bottom);
     }
     for (k = i + 1; k < words.length && k < i + 80; k++) {
       var rn = paceRect(k);
       if (!rn) { continue; }
-      if (!sameLine(rn, rect)) { break; }
+      if (!sameLine(rn, rect) || columnOf(rn) !== column) { break; }
       last = k; right = Math.max(right, rn.right); top = Math.min(top, rn.top); bottom = Math.max(bottom, rn.bottom);
     }
     var sx = window.scrollX, sy = window.scrollY;
@@ -330,8 +624,14 @@ private let epubScript = #"""
     f.style.height = (line.bottom - line.top + pad * 2) + 'px';
     f.style.width = Math.max(0, rect.left + window.scrollX - line.left) + 'px';
     void f.offsetWidth;
-    // Строка встаёт на постоянный уровень экрана; сдвиг — обычно ровно на одну строку.
-    paceScrollTo(line.top - window.innerHeight * PACE_ANCHOR, 380);
+    if (LAYOUT.paged) {
+      // Строка на следующей странице — страница перелистывается.
+      var page = pageOfX(line.left);
+      if (page !== currentPage() || LAYOUT.animTarget >= 0) { goPage(page, 320); }
+    } else {
+      // Строка встаёт на постоянный уровень экрана; сдвиг — обычно ровно на одну строку.
+      paceScrollTo(line.top - window.innerHeight * PACE_ANCHOR, 380);
+    }
   }
 
   function paceClear() {
@@ -374,14 +674,14 @@ private let epubScript = #"""
     PACE.timer = setTimeout(function () { PACE.idx++; paceStep(); }, d);
   }
 
-  // Первое слово, видимое сверху экрана (слова идут сверху вниз — бинарный поиск).
+  // Первое слово, видимое на экране (слова идут по порядку — бинарный поиск).
   function paceFirstVisible() {
     var words = PACE.words, lo = 0, hi = words.length - 1, ans = words.length;
     while (lo <= hi) {
       var mid = (lo + hi) >> 1, j = mid, rect = null;
       while (j <= hi && !(rect = paceRect(j))) { j++; }
       if (!rect) { hi = mid - 1; continue; }
-      if (rect.bottom > 8) { ans = j; hi = mid - 1; } else { lo = j + 1; }
+      if (atOrAfterScreen(rect)) { ans = j; hi = mid - 1; } else { lo = j + 1; }
     }
     return ans;
   }
@@ -452,7 +752,9 @@ private let epubScript = #"""
   };
   window.lifeosPaceScrollToMark = function () {
     var line = paceShowMark();
-    if (line) { window.scrollTo(0, Math.max(0, line.top - window.innerHeight * PACE_ANCHOR)); }
+    if (!line) { return; }
+    if (LAYOUT.paged) { goPage(pageOfX(line.left), 0); }
+    else { window.scrollTo(0, Math.max(0, line.top - window.innerHeight * PACE_ANCHOR)); }
   };
   window.lifeosPaceStartAt = function (wpm, offset) {
     if (!paceSupported()) { post({ type: 'pace', state: 'unsupported' }); return; }
@@ -485,7 +787,7 @@ private let epubScript = #"""
     } else {
       // Продолжить с текущего слова, если оно на экране; иначе — с первого видимого.
       var rect = (PACE.idx >= 0 && PACE.idx < PACE.words.length) ? paceRect(PACE.idx) : null;
-      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) { PACE.idx = paceFirstVisible(); PACE.line = null; }
+      if (!rect || !onScreen(rect)) { PACE.idx = paceFirstVisible(); PACE.line = null; }
     }
     PACE.running = true;
     post({ type: 'pace', state: 'running' });
@@ -509,17 +811,46 @@ private let epubScript = #"""
     }
   };
   window.lifeosPaceSpeed = function (wpm) { PACE.wpm = wpm; };
-  // Для автоматических проверок: текущее слово и строка.
+  // Для автоматических проверок: текущее слово и строка, раскладка страниц.
   window.lifeosPaceDebug = function () {
     var w = (PACE.words && PACE.idx >= 0 && PACE.idx < PACE.words.length) ? PACE.words[PACE.idx] : null;
     return { word: w ? w.text : null, idx: PACE.idx, running: PACE.running,
-             line: PACE.line ? { first: PACE.line.first, last: PACE.line.last, top: PACE.line.top } : null };
+             line: PACE.line ? { first: PACE.line.first, last: PACE.line.last, top: PACE.line.top, left: PACE.line.left } : null };
   };
-  window.addEventListener('resize', function () { PACE.line = null; });
+  window.lifeosLayoutDebug = function () {
+    return { paged: LAYOUT.paged, W: LAYOUT.W, H: LAYOUT.H, cols: LAYOUT.cols, pages: LAYOUT.pages, page: currentPage(),
+             scrollX: window.scrollX, scrollY: window.scrollY, anchor: LAYOUT.anchor, fraction: fraction(),
+             scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight };
+  };
   // Касание экрана во время чтения ставит подсветку на паузу (пользователь листает или выделяет).
   document.addEventListener('touchstart', function () {
     if (PACE.running) { window.lifeosPacePause(); }
   }, { passive: true });
+
+  // Сноска: текст примечания показывается поверх страницы, без перехода в конец книги.
+  function noteText(a) {
+    var direct = a.getAttribute('data-note');
+    if (direct) { return direct; }
+    var href = a.getAttribute('href') || '';
+    if (href.charAt(0) !== '#' || href.length < 2) { return null; }
+    var label = (a.textContent || '').trim();
+    var type = a.getAttribute('epub:type') || '';
+    var looksLikeNote = type.indexOf('noteref') >= 0 || /^[\[(]?[*\d]{1,4}[\])]?$/.test(label) ||
+      (a.parentNode && String(a.parentNode.nodeName).toUpperCase() === 'SUP');
+    if (!looksLikeNote) { return null; }
+    var id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch (e) {}
+    var target = document.getElementById(id);
+    if (!target) { return null; }
+    var el = target;
+    while (el && el !== document.body && !/^(LI|P|ASIDE|DIV|SECTION|DD|TD)$/.test(String(el.nodeName).toUpperCase())) { el = el.parentNode; }
+    if (!el || el === document.body) { el = target; }
+    // Ссылка на раздел с заголовком — это переход по оглавлению, а не сноска.
+    if (el.querySelector && el.querySelector('h1,h2,h3,h4,h5,h6')) { return null; }
+    var text = el.textContent || '';
+    text = text.replace(/\s+/g, ' ').replace(/^[\s↑^]+/, '').trim();
+    return (text && text.length <= 4000) ? text : null;
+  }
 
   document.addEventListener('click', function (e) {
     var el = e.target;
@@ -529,6 +860,14 @@ private let epubScript = #"""
         return;
       }
       el = el.parentNode;
+    }
+    var a = inside(e.target, 'a');
+    if (a) {
+      var note = noteText(a);
+      if (note) {
+        e.preventDefault();
+        post({ type: 'note', label: (a.textContent || '').trim(), text: note });
+      }
     }
   });
 })();
@@ -597,10 +936,12 @@ enum ReaderTheme: String, CaseIterable {
     }
 }
 
-/// Настройки чтения: цвет фона и размер шрифта.
+/// Настройки чтения: цвет фона, размер шрифта и вид листания.
 struct ReaderSettingsSheet: View {
     @Binding var themeSetting: String
     @Binding var fontScale: Int
+    /// Листание страницами или лентой (только для текстовой читалки).
+    var paged: Binding<Bool>?
     @AppStorage(PaceMarkStore.settingKey) private var rememberPlace = true
     @Environment(\.dismiss) private var dismiss
 
@@ -654,6 +995,21 @@ struct ReaderSettingsSheet: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                if let paged {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Листание").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Picker("Листание", selection: paged) {
+                            Text("Страницы").tag(true)
+                            Text("Лента").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(paged.wrappedValue
+                             ? "Как в бумажной книге: свайп или касание края экрана — следующая страница, в конце главы — следующая глава."
+                             : "Глава прокручивается сверху вниз одной длинной страницей.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(isOn: $rememberPlace) {
                         Label("Запоминать, где остановился", systemImage: "bookmark")
@@ -671,7 +1027,7 @@ struct ReaderSettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }
         }
-        .presentationDetents([.height(500), .large])
+        .presentationDetents([.height(paged == nil ? 500 : 620), .large])
     }
 }
 
@@ -687,9 +1043,53 @@ enum EPUBPending {
     case anchor(String)
 }
 
+/// Сноска, открытая из текста: показывается поверх страницы.
+struct Footnote: Identifiable {
+    let id = UUID()
+    let label: String
+    let text: String
+}
+
+struct FootnoteSheet: View {
+    let note: Footnote
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(note.text)
+                    .font(.body)
+                    .fontDesign(.serif)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+            }
+            .navigationTitle(note.label.isEmpty ? "Примечание" : "Примечание \(note.label)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
+            }
+        }
+        .presentationDetents([.fraction(0.4), .large])
+    }
+}
+
 @MainActor
-private final class EPUBBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+private final class EPUBBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIScrollViewDelegate {
     weak var owner: EPUBReaderController?
+
+    // Листание страницами: свайп всегда останавливается ровно на соседней странице,
+    // а за первой и последней страницей главы открывается соседняя глава.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        owner?.dragStarted(at: scrollView.contentOffset.x)
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        if let target = owner?.snapTarget(scrollView, velocity: velocity) {
+            targetContentOffset.pointee = target
+        }
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
@@ -717,8 +1117,9 @@ private final class EPUBBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
     }
 }
 
-/// Управляет показом EPUB: одна глава — одна страница WKWebView с вертикальной прокруткой.
-/// Позиция хранится как номер главы и доля прокрутки, выделения — как смещения в тексте главы.
+/// Управляет показом EPUB: одна глава — один документ WKWebView, который листается страницами
+/// (колонки CSS во всю ширину экрана) или прокручивается лентой. Позиция хранится как номер главы
+/// и доля пройденного (страниц или прокрутки), выделения — как смещения в тексте главы.
 @MainActor
 @Observable
 final class EPUBReaderController {
@@ -752,6 +1153,18 @@ final class EPUBReaderController {
     @ObservationIgnored var onPaceMark: ((PaceMark) -> Void)?
     /// Запустить подсветку с этого смещения, когда загрузится глава с меткой.
     @ObservationIgnored private var paceStartOffsetOnLoad: Int?
+    /// Листание страницами (true) или лентой; страница главы и их число.
+    private(set) var paged = true
+    var page = 0
+    var pageCount = 1
+    /// Открытая сноска.
+    var footnote: Footnote?
+    @ObservationIgnored private var pageWidth: CGFloat = 0
+    @ObservationIgnored private var dragStartX: CGFloat = 0
+    @ObservationIgnored private var defaultInsetBehavior = UIScrollView.ContentInsetAdjustmentBehavior.automatic
+    @ObservationIgnored private var defaultBounceVertical = false
+    /// Нижнее поле страницы: на нём стоят кнопки ведущей подсветки, текст под ними не прячется.
+    static let pageBottomInset = 68
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -764,16 +1177,95 @@ final class EPUBReaderController {
         webView.allowsLinkPreview = false
         configuration.userContentController.add(bridge, name: "lifeos")
         webView.navigationDelegate = bridge
+        webView.scrollView.delegate = bridge
+        defaultInsetBehavior = webView.scrollView.contentInsetAdjustmentBehavior
+        defaultBounceVertical = webView.scrollView.alwaysBounceVertical
         bridge.owner = self
     }
 
-    func configure(root: URL, manifest: EPUBManifest, theme: ReaderTheme, fontScale: Int) {
+    func configure(root: URL, manifest: EPUBManifest, theme: ReaderTheme, fontScale: Int, paged: Bool) {
         self.root = root.resolvingSymlinksInPath()
         self.manifest = manifest
         self.theme = theme
         self.fontScale = fontScale
+        self.paged = paged
         applyBackground()
+        applyScrollStyle()
         isConfigured = true
+    }
+
+    /// Прокрутка WebView под вид листания: в страницах — только по горизонтали, без индикаторов,
+    /// с быстрым торможением (страница встаёт на место сразу после свайпа).
+    private func applyScrollStyle() {
+        let scroll = webView.scrollView
+        scroll.isPagingEnabled = false
+        scroll.contentInsetAdjustmentBehavior = paged ? .never : defaultInsetBehavior
+        scroll.decelerationRate = paged ? .fast : .normal
+        scroll.alwaysBounceHorizontal = paged
+        scroll.alwaysBounceVertical = paged ? false : defaultBounceVertical
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = !paged
+        scroll.isDirectionalLockEnabled = true
+    }
+
+    func setPaged(_ on: Bool) {
+        guard on != paged else { return }
+        paged = on
+        applyScrollStyle()
+        if !on {
+            page = 0
+            pageCount = 1
+        }
+        run("lifeosSetLayout(\(on), \(Self.pageBottomInset)); lifeosReport();")
+    }
+
+    // MARK: Страницы
+
+    /// Перелистнуть страницу (касание края экрана); за краем главы открывается соседняя.
+    func turnPage(_ delta: Int) {
+        guard paged, !isLoading, delta != 0 else { return }
+        let width = pageWidth > 1 ? pageWidth : webView.scrollView.bounds.width
+        guard width > 1 else { return }
+        let current = Int((webView.scrollView.contentOffset.x / width).rounded())
+        let target = current + delta
+        if target >= pageCount {
+            if spineIndex < chapterCount - 1 { open(spineIndex + 1) }
+        } else if target < 0 {
+            if spineIndex > 0 { open(spineIndex - 1, then: .fraction(1)) }
+        } else {
+            webView.scrollView.setContentOffset(CGPoint(x: CGFloat(target) * width, y: 0), animated: true)
+        }
+    }
+
+    fileprivate func dragStarted(at x: CGFloat) {
+        dragStartX = x
+    }
+
+    /// Куда остановить свайп: соседняя страница, если палец прошёл пятую часть страницы или свайп был быстрым.
+    fileprivate func snapTarget(_ scrollView: UIScrollView, velocity: CGPoint) -> CGPoint? {
+        guard paged, !isLoading, pageWidth > 1 else { return nil }
+        let width = pageWidth
+        let start = (dragStartX / width).rounded()
+        let moved = scrollView.contentOffset.x - dragStartX
+        var target = start
+        if velocity.x > 0.2 || moved > width * 0.2 {
+            target += 1
+        } else if velocity.x < -0.2 || moved < -width * 0.2 {
+            target -= 1
+        }
+        let last = CGFloat(max(pageCount - 1, 0))
+        if target > last {
+            target = last
+            if spineIndex < chapterCount - 1 {
+                Task { @MainActor in self.open(self.spineIndex + 1) }
+            }
+        } else if target < 0 {
+            target = 0
+            if spineIndex > 0 {
+                Task { @MainActor in self.open(self.spineIndex - 1, then: .fraction(1)) }
+            }
+        }
+        return CGPoint(x: target * width, y: 0)
     }
 
     private func applyBackground() {
@@ -788,6 +1280,7 @@ final class EPUBReaderController {
 
     func teardown() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "lifeos")
+        webView.scrollView.delegate = nil
         webView.stopLoading()
     }
 
@@ -830,10 +1323,9 @@ final class EPUBReaderController {
         self.theme = theme
         self.fontScale = fontScale
         applyBackground()
-        // Смена размера шрифта меняет высоту страницы — позиция восстанавливается по доле.
-        // Во время ведущей подсветки прокруткой управляет она сама.
-        let scroll = paceState == .running ? "" : "lifeosScrollTo(\(fraction));"
-        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); \(paceStyleScript)\(markScript)\(scroll)")
+        // Смена размера шрифта меняет раскладку — место чтения скрипт восстанавливает сам,
+        // по первому слову на экране.
+        run("lifeosSetTheme(\(theme.scriptArguments), \(fontScale)); \(paceStyleScript)\(markScript) lifeosReport();")
     }
 
     // MARK: Ведущая подсветка
@@ -920,7 +1412,9 @@ final class EPUBReaderController {
     // MARK: События из WebView
 
     fileprivate func didFinishLoading() {
-        var script = "lifeosSetTheme(\(theme.scriptArguments), \(fontScale));"
+        applyScrollStyle()
+        var script = "lifeosSetLayout(\(paged), \(Self.pageBottomInset));"
+        script += "lifeosSetTheme(\(theme.scriptArguments), \(fontScale));"
         let highlights = (highlightsProvider?(spineIndex) ?? []).map(Self.payload)
         script += "lifeosApplyAll(\(Self.json(highlights)));"
         switch pending {
@@ -951,6 +1445,17 @@ final class EPUBReaderController {
         case "scroll":
             guard !isLoading, let value = (body["fraction"] as? NSNumber)?.doubleValue else { return }
             fraction = value
+            let pages = max((body["pages"] as? NSNumber)?.intValue ?? 0, 1)
+            let current = min(max((body["page"] as? NSNumber)?.intValue ?? 0, 0), pages - 1)
+            if pageCount != pages { pageCount = pages }
+            if page != current { page = current }
+            if let width = (body["width"] as? NSNumber)?.doubleValue, width > 1 { pageWidth = CGFloat(width) }
+        case "turn":
+            turnPage((body["delta"] as? NSNumber)?.intValue ?? 0)
+        case "note":
+            if let text = body["text"] as? String, !text.isEmpty {
+                footnote = Footnote(label: body["label"] as? String ?? "", text: text)
+            }
         case "selection":
             if let info = body["info"] as? [String: Any],
                let start = (info["start"] as? NSNumber)?.intValue,
@@ -1052,6 +1557,8 @@ struct EPUBReaderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("epubFontScale") private var fontScale = 100
     @AppStorage("epubTheme") private var themeSetting = ReaderTheme.auto.rawValue
+    /// Листание страницами (по умолчанию) или лентой.
+    @AppStorage("readerPaged") private var paged = true
     @AppStorage("readerHintSeen") private var hintSeen = false
     @State private var toast: String?
     @State private var showSettings = false
@@ -1072,7 +1579,10 @@ struct EPUBReaderView: View {
     }
 
     private var currentBookmark: Bookmark? {
-        book.bookmarkList.first { $0.spineIndex == controller.spineIndex && abs($0.scroll - controller.fraction) < 0.02 }
+        // В страницах закладка относится ровно к своей странице.
+        let pages = controller.paged ? controller.pageCount : 0
+        let tolerance = pages > 1 ? min(0.02, 0.5 / Double(pages - 1)) : 0.02
+        return book.bookmarkList.first { $0.spineIndex == controller.spineIndex && abs($0.scroll - controller.fraction) < tolerance }
     }
 
     // Тело разбито на части: длинную цепочку модификаторов компилятор не успевает проверить.
@@ -1094,8 +1604,10 @@ struct EPUBReaderView: View {
         if controller.paceState == .off, controller.selection == nil, !controller.isLoading {
             Group {
                 if rememberPlace, let mark = controller.paceMark {
+                    // В страницах кнопки стоят в ряд на нижнем поле, чтобы не закрывать текст.
                     PaceResumeButtons(word: mark.word, onResume: { controller.paceResume() },
-                                      onStartHere: { controller.paceStart() }, onClear: clearMark)
+                                      onStartHere: { controller.paceStart() }, onClear: clearMark,
+                                      horizontal: controller.paged)
                 } else {
                     PaceStartButton { controller.paceStart() }
                 }
@@ -1130,8 +1642,9 @@ struct EPUBReaderView: View {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                ReaderSettingsSheet(themeSetting: $themeSetting, fontScale: $fontScale)
+                ReaderSettingsSheet(themeSetting: $themeSetting, fontScale: $fontScale, paged: $paged)
             }
+            .sheet(item: $controller.footnote) { FootnoteSheet(note: $0) }
             .sheet(isPresented: $showPanel) { panel }
             .sheet(item: $editing) { highlightSheet($0) }
             .alert("Ведущая подсветка недоступна", isPresented: $controller.paceUnsupported) {
@@ -1152,6 +1665,7 @@ struct EPUBReaderView: View {
             .onChange(of: controller.paceState) { _, _ in paceStateChanged() }
             .onChange(of: paceKey) { _, _ in configurePace() }
             .onChange(of: rememberPlace) { _, on in controller.setRememberPlace(on) }
+            .onChange(of: paged) { _, on in controller.setPaged(on) }
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
@@ -1250,9 +1764,11 @@ struct EPUBReaderView: View {
             .accessibilityLabel("Предыдущая глава")
             Spacer()
             VStack(spacing: 4) {
-                Text("Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · прочитано \(Int((honestProgress * 100).rounded()))%")
+                Text(positionText)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 ProgressBar(progress: honestProgress, height: 3).frame(width: 160)
             }
             Spacer()
@@ -1267,9 +1783,19 @@ struct EPUBReaderView: View {
         .background(.bar)
     }
 
+    /// Где читатель: страница главы (в режиме страниц), раздел и честно прочитанная доля книги.
+    private var positionText: String {
+        let percent = Int((honestProgress * 100).rounded())
+        let section = "раздел \(controller.spineIndex + 1) из \(controller.chapterCount)"
+        if controller.paged {
+            return "Стр. \(controller.page + 1) из \(controller.pageCount) · \(section) · \(percent)%"
+        }
+        return "Раздел \(controller.spineIndex + 1) из \(controller.chapterCount) · прочитано \(percent)%"
+    }
+
     private func start() {
         guard !controller.isConfigured else { return }
-        controller.configure(root: book.contentURL, manifest: manifest, theme: theme, fontScale: fontScale)
+        controller.configure(root: book.contentURL, manifest: manifest, theme: theme, fontScale: fontScale, paged: paged)
         configurePace()
         // Место остановки подсветки: метка появится в своей главе, «Продолжить» запустит с неё.
         controller.rememberPlace = rememberPlace
@@ -1284,7 +1810,7 @@ struct EPUBReaderView: View {
         }
         log = ReadingLog.load(book.directory)
         honestProgress = log.progress(manifest)
-        tracker.configure(book: book, units: ReadingUnits.epub(manifest, chapters: book.format == .epub), sizes: manifest.sizes)
+        tracker.configure(book: book, units: ReadingUnits.epub(manifest, chapters: book.format != .pdf), sizes: manifest.sizes)
         controller.readProvider = { index in log.chapter(index).read }
         controller.onRead = { spine, indexes, read, total, seconds in
             record(spine: spine, indexes: indexes, read: read, total: total, seconds: seconds)

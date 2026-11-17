@@ -131,9 +131,13 @@ struct PaceResumeButtons: View {
     let onResume: () -> Void
     let onStartHere: () -> Void
     let onClear: () -> Void
+    /// В ряд (режим страниц: кнопки на нижнем поле страницы) или столбиком.
+    var horizontal = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
+        let layout = horizontal ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+                                : AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+        layout {
             Button(action: onStartHere) {
                 Label("Отсюда", systemImage: "play")
                     .font(.footnote.weight(.semibold))

@@ -57,7 +57,8 @@ struct ReaderView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.screen.ignoresSafeArea())
                     }
-                case .epub:
+                default:
+                    // EPUB и форматы, преобразованные при импорте (FB2, TXT, DOCX…): главы в папке content.
                     if let manifest = BookImporter.loadManifest(for: book.directory), !manifest.spine.isEmpty {
                         EPUBReaderView(book: book, manifest: manifest, target: request.target)
                     } else {

@@ -187,6 +187,16 @@ enum DemoData {
             c.insert(book)
         }
 
+        // Третья — FB2 в windows-1251, как многие книги из сетевых библиотек: импорт превращает её в главы
+        // для той же читалки (страницы, оглавление, сноски).
+        if let url = makeDemoFB2(), let imported = try? await BookImporter.importBook(from: url) {
+            let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
+            book.coverName = imported.coverName
+            book.pageCount = imported.pageCount
+            book.lastOpenedAt = Date().addingTimeInterval(-3_600)
+            c.insert(book)
+        }
+
         if let words = AppStores.words?.mainContext, DataService.all(WordCard.self, words).isEmpty {
             let demo: [(String, String, String, String)] = [
                 ("你好", "nǐ hǎo", "привет", "Приветствия"), ("谢谢", "xièxie", "спасибо", "Приветствия"),
@@ -306,6 +316,56 @@ enum DemoData {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("demo-book.epub")
         do {
             try zip.finish().write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// FB2 для демо: текст написан для приложения и не является чужим произведением.
+    private static func makeDemoFB2() -> URL? {
+        let morning = [
+            "Утро начинается не с будильника, а с решения, что следующие пятнадцать минут принадлежат книге. Чашка чая остывает рядом, телефон лежит экраном вниз, и первые строки читаются медленно, будто глаза заново учатся этому занятию.",
+            "Привычка читать по утрам держится не на силе воли, а на месте и времени. Одно и то же кресло, один и тот же свет из окна, одна закладка между страницами — и через неделю рука сама тянется к книге раньше, чем к новостям.",
+            "Важно не количество прочитанного, а ощущение продолжения. Даже две страницы оставляют в голове мысль, к которой можно вернуться днём, в очереди или по дороге на работу.",
+            "Если утро сорвалось, ничего страшного: привычка переживает пропуск, но не переживает чувство вины. Достаточно вечером открыть книгу на той же странице и прочитать хотя бы абзац.",
+            "Со временем утреннее чтение перестаёт быть задачей из списка. Оно становится тихим началом дня, в котором ещё никто ничего от тебя не требует."
+        ]
+        let evening = [
+            "Вечернее чтение другое. Оно не готовит к делам, а помогает их отпустить. Страницы перелистываются медленнее, а мысли автора смешиваются с собственными воспоминаниями о прошедшем дне.",
+            "Лучше всего вечером читается то, что не требует спешки: длинные романы, письма, дневники. Их можно оставить на середине фразы, зная, что завтра история подождёт ровно на том же месте.",
+            "Полезно заканчивать чтение не в конце главы, а чуть раньше, на интересном месте. Тогда на следующий день открывать книгу легко: хочется узнать, что было дальше.",
+            "Пусть рядом лежит карандаш. Подчёркнутая фраза — это разговор с книгой, а заметка на полях через год расскажет, каким ты был, когда её читал."
+        ]
+        func paragraphs(_ list: [String]) -> String { list.map { "<p>\($0)</p>" }.joined(separator: "\n") }
+        let xml = """
+        <?xml version="1.0" encoding="windows-1251"?>
+        <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+        <description><title-info><genre>nonfiction</genre>
+        <author><first-name>Демо-книга</first-name><last-name>Life OS</last-name></author>
+        <book-title>Тихий час</book-title>
+        <annotation><p>Короткая книга о том, как найти в дне время для чтения и не потерять его.</p></annotation>
+        <lang>ru</lang></title-info></description>
+        <body><title><p>Тихий час</p></title>
+        <epigraph><p>Читать — значит разговаривать без спешки.</p><text-author>Из записной книжки</text-author></epigraph>
+        <section><title><p>Глава 1. Утро</p></title>
+        \(paragraphs(morning))
+        <p>Главное правило простое: книга должна быть ближе, чем телефон<a l:href="#n1" type="note">[1]</a>.</p>
+        \(paragraphs(morning.reversed()))
+        </section>
+        <section><title><p>Глава 2. Вечер</p></title>
+        \(paragraphs(evening))
+        <poem><stanza><v>Закрой глаза — страница помнит,</v><v>где ты остановился вчера,</v><v>и свет от лампы снова полнит</v><v>пустую комнату с утра.</v></stanza></poem>
+        \(paragraphs(evening.reversed()))
+        </section></body>
+        <body name="notes"><title><p>Примечания</p></title>
+        <section id="n1"><title><p>1</p></title><p>Буквально: положите книгу туда, где утром оказывается телефон, а телефон — в другую комнату.</p></section>
+        </body></FictionBook>
+        """
+        guard let data = xml.data(using: .windowsCP1251) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("demo-book.fb2")
+        do {
+            try data.write(to: url, options: .atomic)
             return url
         } catch {
             return nil
