@@ -362,7 +362,8 @@ private let epubScript = #"""
       var info = selectionInfo();
       post({ type: 'selection', info: info });
       // Выделение снято — отложенная перестройка страниц (высота экрана менялась под панелью).
-      if (!info && LAYOUT.deferred) { resized(); }
+      // Проверка — чуть позже: панель выделения ещё уезжает, и высота экрана возвращается к прежней.
+      if (!info && LAYOUT.deferred) { clearTimeout(resizeTimer); resizeTimer = setTimeout(resized, 450); }
     }, 200);
   });
   window.lifeosClearSelection = function () { var s = window.getSelection(); if (s) { s.removeAllRanges(); } };
