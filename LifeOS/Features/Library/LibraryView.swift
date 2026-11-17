@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var importErrors: [String] = []
     @State private var reading: ReaderRequest?
     @State private var showFreeSearch = false
+    @State private var showTopBooks = false
     @State private var quoteDetail: Highlight?
 
     private var recentQuotes: [Highlight] {
@@ -44,9 +45,18 @@ struct LibraryView: View {
         NavigationStack {
             Group {
                 if books.isEmpty {
-                    EmptyStateView(symbol: "books.vertical", title: "Библиотека пуста",
-                                   message: "Импортируйте книги в формате EPUB или PDF из приложения «Файлы» и читайте их здесь.",
-                                   actionTitle: "Импортировать книгу") { showImporter = true }
+                    VStack(spacing: 0) {
+                        EmptyStateView(symbol: "books.vertical", title: "Библиотека пуста",
+                                       message: "Импортируйте книги в формате EPUB или PDF из приложения «Файлы» или выберите из подборки лучших книг мира.",
+                                       actionTitle: "Импортировать книгу") { showImporter = true }
+                        NavigationLink {
+                            TopBooksView()
+                        } label: {
+                            Label("Топ книг мира", systemImage: "star.square.on.square")
+                                .font(.headline)
+                        }
+                        .padding(.bottom, 40)
+                    }
                 } else {
                     content
                 }
@@ -60,8 +70,10 @@ struct LibraryView: View {
                         .disabled(isImporting)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        FreeBooksView()
+                    // NavigationLink внутри Menu не открывает экран — переход через состояние.
+                    Menu {
+                        Button("Топ книг мира", systemImage: "star.square.on.square") { showTopBooks = true }
+                        Button("Поиск бесплатных книг", systemImage: "text.magnifyingglass") { showFreeSearch = true }
                     } label: {
                         Label("Найти книгу", systemImage: "text.magnifyingglass")
                     }
@@ -97,8 +109,13 @@ struct LibraryView: View {
                     }
                 }
             }
-            #if DEBUG
             .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
+            .navigationDestination(isPresented: $showTopBooks) { TopBooksView() }
+            #if DEBUG
+            .task {
+                // Для автоматических скриншотов: `-startScreen topBooks` сразу открывает подборку.
+                if UserDefaults.standard.string(forKey: "startScreen") == "topBooks" { showTopBooks = true }
+            }
             .task {
                 // Для автоматической проверки: `-demoSearch Чехов` сразу открывает поиск с запросом.
                 if UserDefaults.standard.string(forKey: "demoSearch") != nil { showFreeSearch = true }
@@ -122,6 +139,7 @@ struct LibraryView: View {
                         ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                     }
                     ReadingGoalCard(sessions: sessions)
+                    TopBooksBanner()
                     if !recentQuotes.isEmpty { quotesCarousel }
                 }
 
