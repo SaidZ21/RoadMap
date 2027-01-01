@@ -169,6 +169,7 @@ struct SwipeCardsView: View {
         } label: {
             Image(systemName: "slider.horizontal.3")
         }
+        .accessibilityLabel("Настройки карточек")
     }
 
     // MARK: Логика
@@ -190,7 +191,7 @@ struct SwipeCardsView: View {
         history.append(Step(card: card, wasKnown: isKnown, box: card.box, dueAt: card.dueAt,
                             reviews: card.reviews, lapses: card.lapses))
         card.answer(correct: isKnown)
-        Game.addReview()
+        ReviewLog.add()
         if isKnown { known.append(card); Haptics.success() } else { learning.append(card); Haptics.tap() }
         withAnimation(.easeIn(duration: 0.2)) { drag = CGSize(width: isKnown ? 600 : -600, height: 0) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
@@ -198,7 +199,7 @@ struct SwipeCardsView: View {
             flipped = false
             withAnimation(.spring(duration: 0.35)) { index += 1 }
             if index >= deck.count {
-                try? context.save()
+                context.saveOrReport()
                 withAnimation(.spring(duration: 0.4)) { finished = true }
             } else {
                 speak()
@@ -218,13 +219,13 @@ struct SwipeCardsView: View {
     }
 
     private func close() {
-        try? context.save()
+        context.saveOrReport()
         dismiss()
     }
 
     private func speak() {
         guard autoSpeak, !translationFirst, let card = current else { return }
-        Speaker.shared.speak(card.hanzi)
+        Speaker.shared.speak(card.hanzi, card.language)
     }
 }
 
@@ -252,7 +253,7 @@ private struct SwipeCardFace: View {
                 Text(showWord ? "Слово" : "Перевод")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
                 Spacer()
-                Button { Speaker.shared.speak(card.hanzi) } label: { Image(systemName: "speaker.wave.2.fill") }
+                Button { Speaker.shared.speak(card.hanzi, card.language) } label: { Image(systemName: "speaker.wave.2.fill") }
                     .font(.title3)
                     .foregroundStyle(Brand.accent)
                     .accessibilityLabel("Произнести")

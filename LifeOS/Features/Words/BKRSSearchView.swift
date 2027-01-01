@@ -14,7 +14,11 @@ struct BKRSSearchView: View {
     @State private var translation = ""
     @State private var destination = WordDestination()
     @State private var addedWord: String?
+    @State private var example = ""
+    @State private var history = SearchHistory.items
     @State private var started = false
+    /// Сайт словаря открыт в окне: там можно пройти проверку, после закрытия поиск повторяется.
+    @State private var site: BookSite?
     @FocusState private var searchFocused: Bool
 
     enum Phase {
@@ -32,7 +36,7 @@ struct BKRSSearchView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    searchField
+                    DictionaryField(placeholder: "Иероглифы, пиньинь или русское слово", text: $query, focused: $searchFocused) { search(query) }
                     content
                 }
                 .padding(20)
@@ -44,6 +48,7 @@ struct BKRSSearchView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
             }
+            .sheet(item: $site, onDismiss: { search(query) }) { BookSiteView(site: $0) }
             .onAppear {
                 guard !started else { return }
                 started = true
@@ -59,33 +64,27 @@ struct BKRSSearchView: View {
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Иероглифы, пиньинь или русское слово", text: $query)
-                .focused($searchFocused)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-                .onSubmit { search(query) }
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                    searchFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Очистить")
-            }
-        }
-        .card(padding: 14, radius: 16)
-    }
-
     @ViewBuilder private var content: some View {
         switch phase {
         case .idle:
-            EmptyStateView(symbol: "character.book.closed", title: "Онлайн-словарь 大БКРС",
-                           message: "Слово ищется на bkrs.info, статья показывается как на сайте. Найденное слово можно сразу добавить в набор. Нужен интернет.")
+            if history.isEmpty {
+                EmptyStateView(symbol: "character.book.closed", title: "Словарь 大БКРС",
+                               message: "Ищет на bkrs.info по иероглифам, пиньиню и по-русски. Открытые статьи сохраняются и видны без интернета.")
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Недавние").font(.headline)
+                        Spacer()
+                        Button("Очистить") {
+                            SearchHistory.clear()
+                            history = []
+                        }
+                        .font(.subheadline)
+                    }
+                    relatedChips(history)
+                }
+                .card()
+            }
         case .loading:
             HStack(spacing: 10) {
                 ProgressView()
@@ -99,7 +98,10 @@ struct BKRSSearchView: View {
                 Text(message).font(.subheadline).foregroundStyle(.secondary)
                 Button("Повторить") { search(query) }.buttonStyle(.bordered)
                 if let url = BKRSService.pageURL(for: query) {
-                    Link("Открыть запрос на bkrs.info", destination: url).font(.subheadline)
+                    Button("Открыть bkrs.info") {
+                        site = BookSite(title: "bkrs.info", about: "", symbol: "globe", address: url.absoluteString)
+                    }
+                    .font(.subheadline)
                 }
             }
             .card()
@@ -175,6 +177,10 @@ struct BKRSSearchView: View {
                     .lineLimit(1...3)
                     .padding(12)
                     .background(Color.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                picks("Значения", DictionaryText.senses(entry.meaningText), isOn: { chosenSenses.contains($0) }, toggle: toggleSense)
+                picks("Пример на карточку", DictionaryText.examples(entry.meaningText), isOn: { example == $0 }) { value in
+                    example = example == value ? "" : value
+                }
                 WordDestinationPicker(destination: $destination, decks: decks)
                 Button(existing == nil ? "Добавить в слова" : "Обновить слово") { add(entry, existing: existing) }
                     .buttonStyle(GradientButtonStyle())
@@ -247,6 +253,44 @@ struct BKRSSearchView: View {
         .accessibilityHint("Открыть статью слова")
     }
 
+    /// Значения, которые уже стоят в поле перевода.
+    private var chosenSenses: [String] {
+        translation.components(separatedBy: "; ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private func toggleSense(_ sense: String) {
+        var senses = chosenSenses
+        if let index = senses.firstIndex(of: sense) { senses.remove(at: index) } else { senses.append(sense) }
+        translation = senses.joined(separator: "; ")
+    }
+
+    /// Строки статьи, которые одним нажатием попадают на карточку.
+    @ViewBuilder
+    private func picks(_ title: String, _ items: [String], isOn: @escaping (String) -> Bool, toggle: @escaping (String) -> Void) -> some View {
+        if !items.isEmpty {
+            DisclosureGroup("\(title) · \(items.count)") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(items.prefix(20), id: \.self) { item in
+                        Button { toggle(item) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: isOn(item) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isOn(item) ? Brand.sage : Color.secondary)
+                                Text(item).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .font(.subheadline)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .font(.subheadline.weight(.medium))
+            .tint(Brand.accent)
+        }
+    }
+
     private var chosenDeck: String { destination.resolvedDeck }
 
     private func relatedChips(_ words: [String]) -> some View {
@@ -271,11 +315,14 @@ struct BKRSSearchView: View {
         searchFocused = false
         phase = .loading
         addedWord = nil
+        example = ""
+        SearchHistory.add(trimmed)
+        history = SearchHistory.items
         Task {
             do {
                 switch try await BKRSService.search(trimmed) {
                 case .found(let entry, let related):
-                    translation = entry.isChinese ? BKRSService.shortMeaning(entry.meaningText) : ""
+                    translation = entry.isChinese ? DictionaryText.short(entry.meaningText) : ""
                     phase = .found(entry, related: related)
                 case .matches(let kind, let items, let related, let url):
                     // Китайскую фразу без статьи тоже можно добавить: пиньинь и перевод собираются по частям.
@@ -299,11 +346,12 @@ struct BKRSSearchView: View {
         let card = existing ?? WordCard(hanzi: entry.headword)
         card.pinyin = entry.pinyin
         card.translation = translation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !example.isEmpty { card.example = example }
         if card.note.isEmpty { card.note = entry.meaningText }
         if existing == nil { context.insert(card) }
         if existing == nil || !chosenDeck.isEmpty { destination.apply(to: [card]) }
         lastDeck = chosenDeck
-        try? context.save()
+        context.saveOrReport()
         addedWord = entry.headword
         Haptics.success()
     }
@@ -313,29 +361,13 @@ extension BKRSService {
     /// Статья для фразы, которой нет в словаре целиком: пиньинь и перевод частей.
     static func phraseEntry(_ phrase: String, from parts: [Match], sourceURL: URL) -> Entry {
         let pinyin = parts.map(\.pinyin).filter { !$0.isEmpty }.joined(separator: " ")
-        let meaning = parts.map { "\($0.hanzi): \(shortMeaning($0.meaning))" }.joined(separator: "\n")
+        let meaning = parts.map { "\($0.hanzi): \(DictionaryText.short($0.meaning))" }.joined(separator: "\n")
         return Entry(headword: phrase, pinyin: pinyin, meaningHTML: "", meaningText: meaning, sourceURL: sourceURL)
     }
 
     /// Короткий перевод фразы по частям: «кошечка + бодрый, энергичный + а?».
     static func phraseTranslation(_ parts: [Match]) -> String {
-        parts.map { shortMeaning($0.meaning) }.filter { !$0.isEmpty }.joined(separator: " + ")
-    }
-
-    /// Короткий перевод для карточки: первые значения статьи без нумерации и помет, до ~60 символов.
-    static func shortMeaning(_ text: String) -> String {
-        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        var parts: [String] = []
-        for line in lines {
-            var value = line.replacingOccurrences(of: #"^(\d+[).]|[IVX]+\.?|[а-я]\))\s*"#, with: "", options: .regularExpression)
-            value = value.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            // Пропускаем строки-примеры с иероглифами: на карточке нужен сам перевод.
-            if value.isEmpty || Chinese.containsHanzi(value) { continue }
-            parts.append(value)
-            if parts.joined(separator: "; ").count >= 40 { break }
-        }
-        let joined = parts.joined(separator: "; ")
-        return joined.count > 80 ? String(joined.prefix(80)) + "…" : joined
+        parts.map { DictionaryText.short($0.meaning) }.filter { !$0.isEmpty }.joined(separator: " + ")
     }
 }
 

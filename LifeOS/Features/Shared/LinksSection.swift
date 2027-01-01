@@ -35,9 +35,10 @@ struct LinksSection: View {
             } label: {
                 Label("Связать с…", systemImage: "link.badge.plus")
             }
-        }
-        .sheet(isPresented: $showPicker) {
-            LinkPicker(owner: owner)
+            // На кнопке, а не на секции: модификатор секции достаётся каждой строке, и окно открывалось бы несколько раз.
+            .sheet(isPresented: $showPicker) {
+                LinkPicker(owner: owner)
+            }
         }
     }
 }
@@ -108,8 +109,6 @@ struct LinkPicker: View {
         case .goal: ids = DataService.all(Goal.self, context).map(\.uid)
         case .stage: ids = DataService.all(Stage.self, context).map(\.uid)
         case .task: ids = DataService.all(TaskItem.self, context).map(\.uid)
-        case .event: ids = DataService.all(Event.self, context).map(\.uid)
-        case .habit: ids = DataService.all(Habit.self, context).map(\.uid)
         case .book: ids = DataService.all(Book.self, context).map(\.uid)
         case .note: ids = DataService.all(Note.self, context).filter { !$0.isEmpty }.map(\.uid)
         case .highlight: ids = DataService.all(Highlight.self, context).map(\.uid)
@@ -138,10 +137,6 @@ struct EntityDestination: View {
             if let goal = DataService.stage(ref.id, context)?.goal { GoalDetailView(goal: goal) } else { missing }
         case .task:
             if let task = DataService.task(ref.id, context) { TaskDetailView(task: task) } else { missing }
-        case .event:
-            if let event = DataService.event(ref.id, context) { EventEditorView(event: event) } else { missing }
-        case .habit:
-            if let habit = DataService.habit(ref.id, context) { HabitDetailView(habit: habit) } else { missing }
         case .book:
             if let book = DataService.book(ref.id, context) { BookDetailView(book: book) } else { missing }
         case .note:
@@ -189,28 +184,28 @@ struct AttachmentsSection: View {
             } label: {
                 Label("Прикрепить файл", systemImage: "plus")
             }
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                for url in urls {
-                    do {
-                        let file = try FileStore.importAttachment(from: url)
-                        context.insert(FileAttachment(storedName: file.stored, originalName: file.original,
-                                                      ownerKind: owner.kind, ownerID: owner.id))
-                    } catch {
-                        errorText = error.localizedDescription
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls):
+                    for url in urls {
+                        do {
+                            let file = try FileStore.importAttachment(from: url)
+                            context.insert(FileAttachment(storedName: file.stored, originalName: file.original,
+                                                          ownerKind: owner.kind, ownerID: owner.id))
+                        } catch {
+                            errorText = error.localizedDescription
+                        }
                     }
+                case .failure(let error):
+                    errorText = error.localizedDescription
                 }
-            case .failure(let error):
-                errorText = error.localizedDescription
             }
-        }
-        .quickLookPreview($previewURL)
-        .alert("Не удалось прикрепить файл", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
+            .quickLookPreview($previewURL)
+            .alert("Не удалось прикрепить файл", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
         }
     }
 }

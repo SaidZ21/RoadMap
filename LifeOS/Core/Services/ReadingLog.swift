@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// Честный учёт чтения: какие абзацы каждой главы действительно пробыли на экране достаточно долго.
 /// Хранится файлом рядом с книгой (reading.json), а не в базе.
@@ -36,14 +37,32 @@ struct ReadingLog: Codable {
     }
 }
 
-/// Активное время чтения текущего открытия книги (секунды, когда текст был на экране и пользователь не бездействовал).
+/// Активное время чтения открытой книги, ещё не записанное в базу: секунды, когда текст был на экране
+/// и читатель не бездействовал. Секунды добавляет сам ридер.
 @MainActor
 enum ReadingTracker {
-    static var activeSeconds = 0
-    static var isTracking = false
+    private(set) static var pending = 0
+    /// Всего активных секунд с открытия книги, включая уже записанные.
+    private(set) static var total = 0
 
-    static func reset() {
-        activeSeconds = 0
-        isTracking = false
+    static func start() {
+        pending = 0
+        total = 0
+    }
+
+    static func add(_ seconds: Int) {
+        pending += seconds
+        total += seconds
+    }
+
+    /// Короче — книгу просто открыли посмотреть.
+    static let minimum = 20
+
+    /// Записывает накопленное время в сессию чтения. Вызывается при закрытии книги и при уходе приложения в фон:
+    /// выгруженное системой приложение о закрытии книги уже не узнает.
+    static func flush(_ book: Book, _ context: ModelContext) {
+        guard pending >= minimum else { return }
+        context.insert(ReadingSession(day: Date().startOfDay, seconds: pending, book: book))
+        pending = 0
     }
 }

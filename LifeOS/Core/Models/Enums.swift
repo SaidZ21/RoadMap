@@ -1,7 +1,7 @@
 import Foundation
 
 enum EntityKind: String, CaseIterable, Codable, Sendable {
-    case area, goal, stage, task, event, habit, book, note, highlight
+    case area, goal, stage, task, book, note, highlight
 
     var title: String {
         switch self {
@@ -9,8 +9,6 @@ enum EntityKind: String, CaseIterable, Codable, Sendable {
         case .goal: "Цель"
         case .stage: "Этап"
         case .task: "Задача"
-        case .event: "Событие"
-        case .habit: "Привычка"
         case .book: "Книга"
         case .note: "Заметка"
         case .highlight: "Цитата"
@@ -23,8 +21,6 @@ enum EntityKind: String, CaseIterable, Codable, Sendable {
         case .goal: "Цели"
         case .stage: "Этапы"
         case .task: "Задачи"
-        case .event: "События"
-        case .habit: "Привычки"
         case .book: "Книги"
         case .note: "Заметки"
         case .highlight: "Цитаты"
@@ -37,8 +33,6 @@ enum EntityKind: String, CaseIterable, Codable, Sendable {
         case .goal: "target"
         case .stage: "flag"
         case .task: "checkmark.circle"
-        case .event: "calendar"
-        case .habit: "repeat"
         case .book: "book.closed"
         case .note: "note.text"
         case .highlight: "quote.opening"
@@ -46,7 +40,7 @@ enum EntityKind: String, CaseIterable, Codable, Sendable {
     }
 
     /// Виды, которые можно выбрать в диалоге «Связать с…».
-    static let linkable: [EntityKind] = [.goal, .stage, .task, .book, .note, .event, .habit, .area]
+    static let linkable: [EntityKind] = [.goal, .stage, .task, .book, .note]
 }
 
 enum ItemStatus: String, CaseIterable, Sendable {
@@ -113,39 +107,6 @@ enum BookStatus: String, CaseIterable, Sendable {
         case .reading: "Читаю"
         case .finished: "Прочитана"
         case .paused: "Отложена"
-        }
-    }
-}
-
-enum HabitFrequency: String, CaseIterable, Sendable {
-    case daily, weekdays, perWeek
-    var title: String {
-        switch self {
-        case .daily: "Каждый день"
-        case .weekdays: "По дням недели"
-        case .perWeek: "Несколько раз в неделю"
-        }
-    }
-}
-
-enum Recurrence: String, CaseIterable, Sendable {
-    case none, daily, weekly, monthly, yearly
-    var title: String {
-        switch self {
-        case .none: "Не повторять"
-        case .daily: "Каждый день"
-        case .weekly: "Каждую неделю"
-        case .monthly: "Каждый месяц"
-        case .yearly: "Каждый год"
-        }
-    }
-    var unit: String {
-        switch self {
-        case .none: ""
-        case .daily: "дн."
-        case .weekly: "нед."
-        case .monthly: "мес."
-        case .yearly: "г."
         }
     }
 }

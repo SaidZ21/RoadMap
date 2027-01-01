@@ -7,6 +7,10 @@ import UIKit
 struct WordsImportView: View {
     var targetDeck: String?
     var folderID: UUID?
+    /// Папка, выбранная заранее; её можно сменить.
+    var suggestedFolder: UUID?
+    /// Раздел, из которого открыт импорт.
+    var language: StudyLanguage?
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -140,7 +144,7 @@ struct WordsImportView: View {
                 TextField("Свой разделитель слов", text: $options.customCard)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            Toggle("2-й столбец — пиньинь", isOn: Binding(
+            Toggle("2-й столбец — пиньинь или транскрипция", isOn: Binding(
                 get: { options.transcription },
                 set: { manualSeparators = true; options.transcription = $0 }
             ))
@@ -298,7 +302,7 @@ struct WordsImportView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        chosenFolder = folderID
+        chosenFolder = folderID ?? suggestedFolder
         if UserDefaults.standard.string(forKey: "wordsScreen") == "import" {
             text = Self.sample
             chosenFolder = store.folders.first?.id
@@ -320,7 +324,10 @@ struct WordsImportView: View {
     }
 
     private func importCards() {
-        let folder = folderID ?? chosenFolder ?? (targetDeck.flatMap { store.folder(of: $0)?.id })
+        var folder = folderID ?? chosenFolder ?? (targetDeck.flatMap { store.folder(of: $0)?.id })
+        if folder == nil, targetDeck == nil, let language {
+            folder = store.requiredFolder(language, cards: (try? context.fetch(FetchDescriptor<WordCard>())) ?? [])
+        }
         var touched: [String] = []
         for item in toImport {
             let deck = item.topic ?? mainDeck
@@ -332,7 +339,7 @@ struct WordsImportView: View {
         if let folder {
             for deck in touched where store.folder(of: deck) == nil { store.move(deck: deck, to: folder) }
         }
-        try? context.save()
+        context.saveOrReport()
         Haptics.success()
         dismiss()
     }

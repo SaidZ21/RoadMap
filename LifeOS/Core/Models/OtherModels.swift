@@ -202,25 +202,6 @@ struct EntityRef: Hashable, Sendable {
     let id: UUID
 }
 
-extension Event {
-    var recurrence: Recurrence {
-        get { Recurrence(rawValue: recurrenceRaw) ?? .none }
-        set { recurrenceRaw = newValue.rawValue }
-    }
-    var rule: RecurrenceRule {
-        RecurrenceRule(frequency: recurrence, interval: interval, weekdays: weekdays,
-                       start: start, until: recurrenceEnd, skipped: skippedDays)
-    }
-}
-
-extension Habit {
-    var frequency: HabitFrequency {
-        get { HabitFrequency(rawValue: frequencyRaw) ?? .daily }
-        set { frequencyRaw = newValue.rawValue }
-    }
-    var logList: [HabitLog] { (logs ?? []).filter { !$0.isDeleted } }
-}
-
 extension Book {
     var format: BookFormat { BookFormat(rawValue: formatRaw) ?? .pdf }
     var status: BookStatus {
@@ -239,11 +220,11 @@ extension Book {
     var coverURL: URL? { coverName.isEmpty ? nil : directory.appendingPathComponent(coverName) }
 
     /// Обновляет прогресс и статус; книга считается прочитанной при достижении конца.
-    func updateProgress(_ value: Double) {
+    func updateProgress(_ value: Double, mayFinish: Bool = true) {
         progress = min(max(value, 0), 1)
         if status == .new, progress > 0 { status = .reading }
         // Честный учёт редко даёт ровно 100% (обложки, пустые страницы), поэтому порог чуть ниже.
-        if progress >= 0.97, status != .finished { status = .finished }
+        if mayFinish, progress >= 0.97, status != .finished { status = .finished }
     }
 }
 

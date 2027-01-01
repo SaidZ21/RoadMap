@@ -3,24 +3,18 @@ import SwiftData
 
 struct TodayView: View {
     private enum Sheet: Identifiable {
-        case task(TaskItem), event(Event, Date?), note(Note), habit(Habit)
+        case task(TaskItem), note(Note)
 
         var id: String {
             switch self {
             case .task(let t): "t" + t.uid.uuidString
-            case .event(let e, _): "e" + e.uid.uuidString
             case .note(let n): "n" + n.uid.uuidString
-            case .habit(let h): "h" + h.uid.uuidString
             }
         }
     }
 
     @Environment(\.modelContext) private var context
-    @Query private var events: [Event]
     @Query private var allTasks: [TaskItem]
-    @Query private var goals: [Goal]
-    @Query private var stages: [Stage]
-    @Query(sort: \Habit.order) private var allHabits: [Habit]
     @Query private var books: [Book]
     @Query private var sessions: [ReadingSession]
     @Query(filter: #Predicate<Highlight> { $0.isFavorite }, sort: \Highlight.createdAt) private var quotes: [Highlight]
@@ -33,14 +27,6 @@ struct TodayView: View {
 
     private var today: Date { now.startOfDay }
     private var tasks: [TaskItem] { allTasks.filter { $0.parent == nil } }
-    private var habits: [Habit] { allHabits.filter { !$0.isArchived && HabitEngine.isDue($0, on: today) } }
-
-    private var schedule: [AgendaItem] {
-        Agenda.items(on: today, events: events, tasks: tasks, goals: goals, stages: stages).filter { $0.start != nil }
-    }
-    private var allDay: [AgendaItem] {
-        Agenda.items(on: today, events: events, tasks: [], goals: goals, stages: stages).filter { $0.start == nil }
-    }
     private var todayTasks: [TaskItem] {
         tasks.filter { !$0.isPaused && ($0.belongs(to: today) || $0.isOverdue(asOf: now)) }
             .sorted { lhs, rhs in
@@ -49,22 +35,9 @@ struct TodayView: View {
                 return (lhs.scheduledAt ?? .distantFuture) < (rhs.scheduledAt ?? .distantFuture)
             }
     }
-    private var upcoming: [(day: Date, item: AgendaItem)] {
-        Agenda.upcoming(after: today, days: 14, limit: 5, events: events, tasks: tasks, goals: goals, stages: stages)
-    }
     private var currentBook: Book? {
         books.filter { $0.status == .reading && $0.lastOpenedAt != nil }
             .max { ($0.lastOpenedAt ?? .distantPast) < ($1.lastOpenedAt ?? .distantPast) }
-    }
-
-    private var doneCount: Int {
-        todayTasks.filter(\.isDone).count + habits.filter { HabitEngine.isDone($0, on: today) }.count
-    }
-    private var totalCount: Int {
-        todayTasks.count + habits.filter { HabitEngine.isDone($0, on: today) || HabitEngine.isPending($0, on: today) }.count
-    }
-    private var isEmptySystem: Bool {
-        events.isEmpty && allTasks.isEmpty && goals.isEmpty && allHabits.isEmpty && books.isEmpty
     }
 
     var body: some View {
@@ -78,20 +51,10 @@ struct TodayView: View {
                     }
                     .padding(.top, 8)
 
-                    NavigationLink {
-                        RouteView()
-                    } label: {
-                        CharacterCard(sessions: sessions)
-                    }
-                    .buttonStyle(.plain)
-
                     if let book = currentBook {
                         ContinueReadingCard(book: book) { reading = ReaderRequest(book: book) }
                     }
                     if !books.isEmpty { ReadingGoalCard(sessions: sessions) }
-                    if !books.isEmpty, let game = AppStores.evolution {
-                        EvolutionTodayCard().modelContainer(game)
-                    }
                     if let words = AppStores.words {
                         WordsDueCard().modelContainer(words)
                     }
@@ -109,9 +72,7 @@ struct TodayView: View {
                 NavigationStack {
                     switch sheet {
                     case .task(let task): TaskDetailView(task: task)
-                    case .event(let event, let day): EventEditorView(event: event, occurrenceDay: day)
                     case .note(let note): NoteEditorView(note: note, isModal: true)
-                    case .habit(let habit): HabitEditorView(habit: habit)
                     }
                 }
             }
@@ -183,45 +144,6 @@ struct TodayView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                Text(greeting).font(.title.weight(.semibold)).fontDesign(.serif).foregroundStyle(Brand.cream)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Text(summaryText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-            Spacer(minLength: 0)
-            if totalCount > 0 {
-                ZStack {
-                    Circle().stroke(.white.opacity(0.25), lineWidth: 9)
-                    Circle()
-                        .trim(from: 0, to: max(0.001, Double(doneCount) / Double(totalCount)))
-                        .stroke(Brand.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.spring(duration: 0.6), value: doneCount)
-                    Text("\(Int((Double(doneCount) / Double(totalCount) * 100).rounded()))%")
-                        .font(.headline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 76, height: 76)
-                .accessibilityLabel("Выполнено \(doneCount) из \(totalCount)")
-            }
-        }
-        .heroCard(padding: 22)
-        .padding(.top, 8)
-    }
-
-    private var summaryText: String {
-        if totalCount == 0 { return "Ваш день пока свободен" }
-        if doneCount == totalCount { return "Всё на сегодня выполнено" }
-        return "Выполнено \(doneCount) из \(totalCount)"
-    }
-
     private var greeting: String {
         switch Calendar.current.component(.hour, from: now) {
         case 5..<12: "Доброе утро"
@@ -274,7 +196,6 @@ struct TodayView: View {
             welcomeRow("books.vertical", "Добавьте книгу (EPUB, FB2, PDF, TXT…) во вкладке «Библиотека»")
             welcomeRow("star", "Выделяйте в книге важное и сохраняйте цитаты в избранное")
             welcomeRow("character.book.closed", "Добавляйте китайские слова во вкладке «Слова» и повторяйте их")
-            welcomeRow("figure.walk", "Честное чтение и повторение слов двигают персонажа по маршруту")
         }
         .card(padding: 20)
     }
@@ -283,24 +204,6 @@ struct TodayView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(.tint).frame(width: 24)
             Text(text).font(.subheadline)
-        }
-    }
-
-    private var scheduleSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Расписание") {
-                NavigationLink {
-                    CalendarView()
-                } label: {
-                    Label("Календарь", systemImage: "calendar").font(.subheadline.weight(.medium))
-                }
-            }
-            VStack(spacing: 12) {
-                ForEach(allDay + schedule) { item in
-                    AgendaRow(item: item) { open(item) }
-                }
-            }
-            .card()
         }
     }
 
@@ -320,105 +223,6 @@ struct TodayView: View {
         }
     }
 
-    private var habitsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Привычки")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(habits) { habit in
-                        HabitTile(habit: habit, day: today)
-                    }
-                }
-            }
-        }
-    }
-
-    private var goalsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Прогресс целей")
-            VStack(spacing: 14) {
-                ForEach(goals.filter { $0.status == .active }.sorted { $0.progress > $1.progress }.prefix(4)) { goal in
-                    NavigationLink {
-                        GoalDetailView(goal: goal)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(goal.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1)
-                                Spacer()
-                                Text("\(Int((goal.progress * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            ProgressBar(progress: goal.progress, color: Palette.color(goal.colorKey))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .card()
-        }
-    }
-
-    private var upcomingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Ближайшее")
-            VStack(spacing: 12) {
-                ForEach(upcoming, id: \.item.id) { entry in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(entry.day.relativeDay)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 74, alignment: .leading)
-                            .padding(.top, 10)
-                        AgendaRow(item: entry.item) { open(entry.item, day: entry.day) }
-                    }
-                }
-            }
-            .card()
-        }
-    }
-
-    private func open(_ item: AgendaItem, day: Date? = nil) {
-        switch item {
-        case .event(let occurrence): sheet = .event(occurrence.event, day ?? today)
-        case .task(let task): sheet = .task(task)
-        case .deadline: break
-        }
-    }
-}
-
-/// Плитка привычки на главном экране: одно касание — отметка за день.
-struct HabitTile: View {
-    let habit: Habit
-    let day: Date
-    @Environment(\.modelContext) private var context
-
-    var body: some View {
-        let done = HabitEngine.isDone(habit, on: day)
-        let color = Palette.color(habit.colorKey)
-        Button {
-            DataService.toggle(habit, on: day, context)
-            if done { Haptics.tap() } else { Haptics.success() }
-        } label: {
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle().fill(done ? AnyShapeStyle(color.gradient) : AnyShapeStyle(color.opacity(0.14)))
-                    Image(systemName: done ? "checkmark" : habit.symbol)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(done ? Color.white : color)
-                }
-                .frame(width: 56, height: 56)
-                Text(habit.name)
-                    .font(.caption)
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(width: 76)
-            }
-            .animation(.spring(duration: 0.3), value: done)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(habit.name)
-        .accessibilityValue(done ? "выполнено" : "не выполнено")
-    }
 }
 
 /// Карточка собственной мысли или идеи в подборке дня.
@@ -467,8 +271,8 @@ struct WordsDueCard: View {
                             .font(.title3.weight(.bold)).foregroundStyle(Color.primary)
                     }
                     Spacer()
-                    if Game.reviewsToday > 0 {
-                        Text("сегодня \(Game.reviewsToday)").font(.caption).foregroundStyle(.secondary)
+                    if ReviewLog.today > 0 {
+                        Text("сегодня \(ReviewLog.today)").font(.caption).foregroundStyle(.secondary)
                     }
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }

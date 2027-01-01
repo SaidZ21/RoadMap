@@ -281,13 +281,7 @@ struct TopBooksView: View {
         loading = book.id
         Task {
             do {
-                let imported = try await BookImporter.importBook(from: url)
-                let item = Book(uid: imported.uid, title: book.t, author: book.a, format: imported.format)
-                item.fileName = imported.fileName
-                item.coverName = imported.coverName
-                item.pageCount = imported.pageCount
-                context.insert(item)
-                try? context.save()
+                try await Bookshelf.add(file: url, title: book.t, author: book.a, to: context)
                 done.insert(book.id)
                 Haptics.success()
             } catch {

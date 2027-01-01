@@ -15,7 +15,9 @@ struct LibraryView: View {
     @State private var reading: ReaderRequest?
     @State private var showFreeSearch = false
     @State private var showTopBooks = false
+    @State private var showAuthor = false
     @State private var quoteDetail: Highlight?
+    @State private var deleting: Book?
 
     private var recentQuotes: [Highlight] {
         Array(highlights.filter(\.isFavorite).sorted { $0.createdAt > $1.createdAt }.prefix(8))
@@ -100,6 +102,10 @@ struct LibraryView: View {
             } message: {
                 Text(importErrors.joined(separator: "\n"))
             }
+            .confirmationDialog("Удалить «\(deleting?.title ?? "")» вместе с цитатами и закладками?",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Удалить", role: .destructive) { if let deleting { DataService.delete(deleting, context) } }
+            }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
             .sheet(item: $quoteDetail) { quote in
                 QuoteDetailView(highlight: quote) {
@@ -110,11 +116,13 @@ struct LibraryView: View {
                 }
             }
             .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
+            .navigationDestination(isPresented: $showAuthor) { AuthorBooksView(author: AuthorShelf.all[0].authors[6]) }
             .navigationDestination(isPresented: $showTopBooks) { TopBooksView() }
             #if DEBUG
             .task {
                 // Для автоматических скриншотов: `-startScreen topBooks` сразу открывает подборку.
                 if UserDefaults.standard.string(forKey: "startScreen") == "topBooks" { showTopBooks = true }
+                if UserDefaults.standard.string(forKey: "startScreen") == "author" { showAuthor = true }
             }
             .task {
                 // Для автоматической проверки: `-demoSearch Чехов` сразу открывает поиск с запросом.
@@ -165,7 +173,7 @@ struct LibraryView: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("Читать", systemImage: "book") { reading = ReaderRequest(book: book) }
-                            Button("Удалить", systemImage: "trash", role: .destructive) { DataService.delete(book, context) }
+                            Button("Удалить", systemImage: "trash", role: .destructive) { deleting = book }
                         }
                     }
                 }
@@ -225,17 +233,11 @@ struct LibraryView: View {
             var errors: [String] = []
             for url in urls {
                 do {
-                    let imported = try await BookImporter.importBook(from: url)
-                    let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
-                    book.fileName = imported.fileName
-                    book.coverName = imported.coverName
-                    book.pageCount = imported.pageCount
-                    context.insert(book)
+                    try await Bookshelf.add(file: url, to: context)
                 } catch {
                     errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
-            try? context.save()
             isImporting = false
             importErrors = errors
             if errors.isEmpty { Haptics.success() }
@@ -379,7 +381,7 @@ struct BookDetailView: View {
                         .padding(.vertical, 2)
                     }
                 } header: {
-                    Text("Маршрут книги")
+                    Text("Главы")
                 } footer: {
                     Text("Раздел засчитывается, когда его текст действительно был на экране достаточно долго. Пролистанные разделы отмечены отдельно.")
                 }

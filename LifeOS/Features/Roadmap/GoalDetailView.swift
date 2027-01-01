@@ -58,6 +58,7 @@ struct GoalDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: RoadmapSheet?
     @State private var stageToDelete: Stage?
+    @State private var confirmDelete = false
 
     private var color: Color { Palette.color(goal.colorKey) }
 
@@ -101,15 +102,19 @@ struct GoalDetailView: View {
                 Picker("Статус", selection: $goal.status) {
                     ForEach(ItemStatus.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
                 }
-                Button("Удалить цель", systemImage: "trash", role: .destructive) {
-                    DataService.delete(goal, context)
-                    dismiss()
-                }
+                Button("Удалить цель", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("Действия с целью")
         }
         .sheet(item: $sheet) { $0.view }
+        .confirmationDialog("Удалить цель вместе с этапами и задачами?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                DataService.delete(goal, context)
+                dismiss()
+            }
+        }
         .confirmationDialog("Удалить этап вместе с задачами?", isPresented: Binding(get: { stageToDelete != nil }, set: { if !$0 { stageToDelete = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
                 if let stage = stageToDelete { DataService.delete(stage, context) }

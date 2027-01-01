@@ -20,8 +20,6 @@ enum DataService {
     static func goal(_ id: UUID, _ c: ModelContext) -> Goal? { first(c, #Predicate<Goal> { $0.uid == id }) }
     static func stage(_ id: UUID, _ c: ModelContext) -> Stage? { first(c, #Predicate<Stage> { $0.uid == id }) }
     static func task(_ id: UUID, _ c: ModelContext) -> TaskItem? { first(c, #Predicate<TaskItem> { $0.uid == id }) }
-    static func event(_ id: UUID, _ c: ModelContext) -> Event? { first(c, #Predicate<Event> { $0.uid == id }) }
-    static func habit(_ id: UUID, _ c: ModelContext) -> Habit? { first(c, #Predicate<Habit> { $0.uid == id }) }
     static func book(_ id: UUID, _ c: ModelContext) -> Book? { first(c, #Predicate<Book> { $0.uid == id }) }
     static func note(_ id: UUID, _ c: ModelContext) -> Note? { first(c, #Predicate<Note> { $0.uid == id }) }
     static func highlight(_ id: UUID, _ c: ModelContext) -> Highlight? { first(c, #Predicate<Highlight> { $0.uid == id }) }
@@ -45,10 +43,6 @@ enum DataService {
             return stage(ref.id, c).map { Info(title: $0.title, subtitle: $0.goal?.title ?? "Этап", symbol: symbol, colorKey: $0.goal?.colorKey ?? "gray") }
         case .task:
             return task(ref.id, c).map { Info(title: $0.title, subtitle: $0.contextTitle.isEmpty ? "Задача" : $0.contextTitle, symbol: $0.isDone ? "checkmark.circle.fill" : symbol, colorKey: $0.colorKey) }
-        case .event:
-            return event(ref.id, c).map { Info(title: $0.title, subtitle: $0.start.formatted(date: .abbreviated, time: $0.isAllDay ? .omitted : .shortened), symbol: symbol, colorKey: $0.colorKey) }
-        case .habit:
-            return habit(ref.id, c).map { Info(title: $0.name, subtitle: "Привычка", symbol: $0.symbol, colorKey: $0.colorKey) }
         case .book:
             return book(ref.id, c).map { Info(title: $0.title, subtitle: $0.author.isEmpty ? "Книга" : $0.author, symbol: symbol, colorKey: "brown") }
         case .note:
@@ -145,11 +139,6 @@ enum DataService {
         for highlight in book.highlights ?? [] { cleanup(highlight.uid, c) }
         cleanup(book.uid, c)
         PaceMarkStore.clear(book.uid)
-        // Незавершённые единицы чтения уходят вместе с книгой; заработанные билеты остаются.
-        if let game = AppStores.evolution?.mainContext {
-            for record in GameTicketService.records(bookUID: book.uid, game) where !record.isCompleted { game.delete(record) }
-            try? game.save()
-        }
         FileStore.remove(book.directory)
         c.delete(book)
     }
@@ -157,30 +146,22 @@ enum DataService {
     static func deleteEverything(_ c: ModelContext) {
         for book in all(Book.self, c) { delete(book, c) }
         for area in all(Area.self, c) { delete(area, c) }
-        try? c.save()
+        for goal in all(Goal.self, c) where !goal.isDeleted { delete(goal, c) }
+        c.saveOrReport()
         for task in all(TaskItem.self, c) { delete(task, c) }
         for event in all(Event.self, c) { delete(event, c) }
         for habit in all(Habit.self, c) { delete(habit, c) }
         for note in all(Note.self, c) { delete(note, c) }
         for link in all(EntityLink.self, c) { c.delete(link) }
         for attachment in all(FileAttachment.self, c) { delete(attachment, c) }
-        try? c.save()
-        if let game = AppStores.evolution?.mainContext {
-            for record in all(ReadingUnitRecord.self, game) { game.delete(record) }
-            for run in all(EvolutionRun.self, game) { game.delete(run) }
-            for profile in all(EvolutionProfile.self, game) { game.delete(profile) }
-            try? game.save()
+        c.saveOrReport()
+        if let words = AppStores.words?.mainContext {
+            for card in all(WordCard.self, words) { words.delete(card) }
+            for text in all(StudyText.self, words) { words.delete(text) }
+            words.saveOrReport()
         }
-    }
-
-    // MARK: Привычки
-
-    static func toggle(_ habit: Habit, on day: Date, _ c: ModelContext) {
-        if let log = habit.logList.first(where: { $0.day.isSameDay(as: day) }) {
-            c.delete(log)
-        } else {
-            c.insert(HabitLog(day: day.startOfDay, habit: habit))
-        }
+        WordFolderStore.shared.deleteAll()
+        BackupSettings.clear()
     }
 
     static func nextOrder<T>(_ items: [T], _ order: (T) -> Int) -> Int {
