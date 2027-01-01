@@ -763,4 +763,192 @@ final class ScenarioTests: XCTestCase {
         expect("Тёмная", "тема не сохранилась")
         expect("Цель: 25 мин", "цель не сохранилась")
     }
+
+    // MARK: Редкие кнопки
+
+    func testImportOptions() {
+        start(tab: 2)
+        tap("Добавить"); tap("Добавить списком")
+        tap("Пример")
+        for _ in 0..<2 { toggle("2-й столбец — пиньинь или транскрипция") }
+        for _ in 0..<2 { toggle("Подставлять пиньинь, если не указан") }
+        tap("Тире"); tap("Точка с запятой"); tap("Новая строка")
+        for _ in 0..<2 { toggle("Поменять местами слово и перевод") }
+        toggle("Пропускать слова, которые уже есть")
+        for _ in 0..<4 { app.swipeDown() }
+        tap("Очистить")
+        expect("Добавить 0")
+    }
+
+    func testTaskContextMenu() {
+        start(tab: 4, ["-startScreen", "plans"])
+        tap("Прогресс, 50, Прочитать 12")
+        hold("Аристотель"); tap("На завтра")
+        expect("Завтра")
+        hold("Аристотель"); tap("На сегодня")
+        hold("Аристотель"); tap("На паузу")
+        hold("Аристотель"); tap("Снять с паузы")
+        hold("Аристотель"); tap("Переместить в этап"); tap("Новое время")
+        expect("0/2", "задача не переехала в другой этап")
+    }
+
+    func testSwipeGoalAsksFirst() {
+        start(tab: 4, ["-startScreen", "plans"])
+        element("Прогресс, 67, Пробежать", in: app.buttons).swipeLeft()
+        tap("Удалить")
+        expect("вместе с этапами и задачами?")
+        confirm("Удалить")
+        expectNo("Пробежать 10 км")
+    }
+
+    func testHighlightSheet() {
+        start(tab: 1, ["-startBook", "epub", "-demoSelect", "YES"])
+        XCTAssertTrue(app.buttons["Выделить с заметкой"].waitForExistence(timeout: 15), "нет панели выделения")
+        tap("Выделить с заметкой")
+        for _ in 0..<2 { toggle("Цитата в избранном") }
+        tap("Удалить выделение")
+        tap("Оглавление, закладки и выделения")
+        tap("Выделения")
+        expect("Выделений пока нет", "выделение не удалилось")
+    }
+
+    func testPaceMark() {
+        start(tab: 1, ["-startBook", "epub"])
+        sleep(4)
+        tap("Запуск"); sleep(2); tap("Остановить")
+        tap("Продолжить с места остановки"); sleep(1); tap("Остановить")
+        hold("Продолжить с места остановки")
+        tap("Убрать отметку")
+        expect("Запуск", "отметка не убралась")
+        tap("Запуск")
+        tap("Цвет и темп"); tap("Запоминать, где остановился")
+        tap("Остановить")
+        expect("Запуск", "отметка осталась, хотя запоминание выключено")
+    }
+
+    func testTrainingForget() {
+        start(tab: 2, ["-wordsScreen", "deck"])
+        tap("Выбор")
+        for _ in 0..<3 { tap("Произнести"); tap("Показать ответ"); tap("Не помню") }
+        expect("Верно 0 из 3")
+        tap("Готово")
+        expectNo("Ступень 6 из 6")
+    }
+
+    func testMaterialNote() {
+        start(tab: 4, ["-startScreen", "notes"])
+        tap("Новая заметка"); tap("Материал")
+        type("Статья", into: "Заголовок")
+        type("https://example.com", into: "Ссылка на источник")
+        expect("Открыть источник")
+        tap("Просмотр"); expect("Пусто")
+        tap("Редактировать")
+        tap("Закрыть")
+        expect("Статья")
+    }
+
+    func testSearchWordsOpensDictionary() {
+        start(tab: 2)
+        type("кит", into: "Мои слова")
+        tap("Найти «кит» в словаре")
+        expect("Словарь 大БКРС")
+        tap("Закрыть")
+    }
+
+    // MARK: Интернет
+
+    func testDictionaryOnline() {
+        start(tab: 2)
+        tap("Найти слово в словаре")
+        type("鲸鱼\n", into: "Иероглифы")
+        XCTAssertTrue(app.buttons["Добавить в слова"].waitForExistence(timeout: 40), "БКРС не ответил")
+        tap("Произнести")
+        tap("Добавить в слова")
+        expect("Добавлено")
+        for _ in 0..<2 { app.swipeDown() }
+        tap("Очистить")
+        type("дракон\n", into: "Иероглифы")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '龙'")).firstMatch.waitForExistence(timeout: 40), "нет перевода с русского")
+        tap("Закрыть")
+        tap("Найти слово в словаре")
+        expect("Недавние")
+        tap("Очистить")
+        expectNo("Недавние")
+        tap("Закрыть")
+        type("鲸", into: "Мои слова")
+        expect("jīngyú", "слово из словаря не попало в карточки")
+    }
+
+    func testEnglishDictionaryOnline() {
+        start(tab: 2, ["-studyLanguage", "en"])
+        tap("Найти и перевести слово")
+        app.textFields.firstMatch.tap()
+        app.textFields.firstMatch.typeText("whale\n")
+        sleep(6)
+        type("кит", into: "Перев")
+        tap("Добавить в слова")
+        expect("Добавлено")
+        tap("Закрыть")
+        type("whale", into: "Мои слова")
+        expect("кит")
+    }
+
+    func testFindAndDownloadBook() {
+        start(tab: 1)
+        tap("Найти книгу"); tap("Поиск бесплатных книг")
+        tap("Викитека")
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("Дама с собачкой\n")
+        XCTAssertTrue(app.buttons["Скачать"].firstMatch.waitForExistence(timeout: 40), "ничего не нашлось")
+        tap("Скачать")
+        let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'В библиотеке'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 90), "книга не скачалась")
+        back()
+        tap("Обложка: Дама с собачкой")
+        tap("Читать")
+        XCTAssertTrue(app.buttons["Закрыть книгу"].waitForExistence(timeout: 15), "скачанная книга не открылась")
+    }
+
+    // MARK: Экраны iOS
+
+    func testShareDeck() {
+        start(tab: 2, ["-wordsScreen", "deck"])
+        tap("Действия с набором"); tap("Поделиться как текст")
+        expect("Скопировать", "окно отправки не открылось")
+    }
+
+    /// Копия уходит в «Файлы», данные стираются и возвращаются из неё: путь, который нужен при смене телефона.
+    func testBackupThroughFiles() {
+        start(tab: 4, ["-startScreen", "settings"])
+        tap("Создать резервную копию")
+        XCTAssertTrue(element("Сохранить или отправить файл", in: app.buttons).waitForExistence(timeout: 30), "копия не создалась")
+        tap("Сохранить или отправить файл")
+        sleep(3)
+        shot("share")
+        let save = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Сохранить в' AND label CONTAINS 'айл'")).firstMatch
+        for _ in 0..<4 where !(save.exists && save.isHittable) { app.swipeUp() }
+        XCTAssertTrue(save.exists, "нет «Сохранить в Файлы»")
+        save.tap()
+        sleep(4)
+        shot("files")
+        tap("Сохранить")
+        sleep(3)
+        tap("Удалить все данные")
+        confirm("Удалить всё")
+        sleep(2)
+        tap("Восстановить из копии")
+        sleep(4)
+        shot("picker")
+        let file = app.cells.matching(NSPredicate(format: "label CONTAINS[c] 'zip' OR label CONTAINS[c] 'LifeOS' OR label CONTAINS[c] 'копия'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "копии нет в «Файлах»")
+        file.tap()
+        sleep(2)
+        if app.buttons["Открыть"].exists { app.buttons["Открыть"].tap() }
+        expect("Добавлено записей", "копия не восстановилась")
+        tap("OK")
+        app.tabBars.buttons["Библиотека"].tap()
+        expect("Искусство внимания", "книги не вернулись")
+        app.tabBars.buttons["Слова"].tap()
+        expect("HSK 1", "папки слов не вернулись")
+    }
 }

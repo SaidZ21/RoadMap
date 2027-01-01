@@ -163,6 +163,13 @@ final class CrawlTests: XCTestCase {
         [.button, .switch, .toggle, .link, .menuItem, .popUpButton, .slider].contains(e.type)
     }
 
+    /// Кнопки выхода нажимает `goBack`; клавиатуру и системные ссылки обходить незачем.
+    private func isExit(_ e: AppDriver.Element) -> Bool {
+        if e.frame.minX < 30, e.frame.midY > 45, e.frame.midY < 110, e.frame.width < 200 { return true }
+        return ["Отмена", "Отменить", "Закрыть", "Закрыть книгу", "Закрыть тренировку", "Готово", "OK",
+                "Диктовать", "Следующая клавиатура", "закрыть", "закрыть всплывающее меню"].contains(e.label) || e.label.hasPrefix("www.")
+    }
+
     /// Одинаковые строки списка проверяются на двух примерах: сотня книг не даёт ста разных кнопок.
     private func candidates(_ screen: [AppDriver.Element]) -> [(String, Int)] {
         var counts: [String: Int] = [:], rows: [String: Int] = [:]
@@ -170,7 +177,7 @@ final class CrawlTests: XCTestCase {
         for e in screen where isButton(e) {
             let index = counts[e.label, default: 0]
             counts[e.label] = index + 1
-            guard e.enabled, index == 0, !e.label.isEmpty else { continue }
+            guard e.enabled, index == 0, !e.label.isEmpty, !isExit(e) else { continue }
             let kind = "\(Int(e.frame.minX))×\(Int(e.frame.width))×\(Int(e.frame.height / 12))"
             rows[kind, default: 0] += 1
             if rows[kind, default: 0] <= 3 || e.frame.width < 200 { result.append((e.label, index)) }

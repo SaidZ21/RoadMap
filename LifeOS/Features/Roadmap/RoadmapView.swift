@@ -32,6 +32,7 @@ struct RoadmapView: View {
     @Query(sort: \Goal.order) private var goals: [Goal]
     @Query private var tasks: [TaskItem]
     @State private var sheet: RoadmapSheet?
+    @State private var deleting: Goal?
 
     private var inbox: [TaskItem] { tasks.filter { $0.goal == nil && $0.parent == nil } }
 
@@ -65,7 +66,7 @@ struct RoadmapView: View {
                         }
                         .cardRow()
                         .swipeActions {
-                            Button("Удалить", role: .destructive) { DataService.delete(goal, context) }
+                            Button("Удалить") { deleting = goal }.tint(.red)
                         }
                     }
                     .onMove { from, to in
@@ -78,6 +79,7 @@ struct RoadmapView: View {
             }
         }
         .background { AppBackground() }
+        .confirmGoalDeletion($deleting)
         .navigationTitle("Планы")
         .toolbar {
             Menu {
@@ -99,6 +101,26 @@ struct RoadmapView: View {
         let goal = Goal(title: "", area: nil, order: DataService.nextOrder(goals) { $0.order })
         context.insert(goal)
         sheet = .goal(goal)
+    }
+}
+
+extension View {
+    /// Вместе с целью пропадают её этапы и задачи, поэтому случайный свайп сначала переспрашивает.
+    func confirmGoalDeletion(_ goal: Binding<Goal?>) -> some View { modifier(GoalDeletion(goal: goal)) }
+}
+
+private struct GoalDeletion: ViewModifier {
+    @Binding var goal: Goal?
+    @Environment(\.modelContext) private var context
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Удалить цель «\(goal?.title ?? "")» вместе с этапами и задачами?",
+                                   isPresented: Binding(get: { goal != nil }, set: { if !$0 { goal = nil } }), titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                if let goal { DataService.delete(goal, context) }
+                goal = nil
+            }
+        }
     }
 }
 
@@ -145,6 +167,7 @@ struct AreaDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: RoadmapSheet?
+    @State private var deleting: Goal?
 
     var body: some View {
         List {
@@ -174,7 +197,7 @@ struct AreaDetailView: View {
                         GoalRow(goal: goal)
                     }
                     .swipeActions {
-                        Button("Удалить", role: .destructive) { DataService.delete(goal, context) }
+                        Button("Удалить") { deleting = goal }.tint(.red)
                     }
                 }
                 Button {
@@ -189,6 +212,7 @@ struct AreaDetailView: View {
             AttachmentsSection(owner: EntityRef(kind: .area, id: area.uid))
         }
         .screenBackground()
+        .confirmGoalDeletion($deleting)
         .navigationTitle(area.name.isEmpty ? "Направление" : area.name)
         .toolbar {
             Button("Изменить") { sheet = .area(area) }

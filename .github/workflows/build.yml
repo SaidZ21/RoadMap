@@ -22,7 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}-${{ github.event_name }}
+  # Ручные проверки идут параллельно, новый push отменяет прошлую сборку ветки.
+  group: build-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -110,7 +111,7 @@ jobs:
   ui:
     if: inputs.ui != ''
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: UI tests
