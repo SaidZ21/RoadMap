@@ -11,7 +11,7 @@ targets:
     platform: iOS
     sources: [LifeOS]
     scheme:
-      testTargets: [LifeOSTests]
+      testTargets: [LifeOSTests, LifeOSUITests]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lifeos.personal.r4m2
@@ -39,3 +39,15 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
+  # Сценарии и обход всех кнопок в симуляторе. Запуск: Actions → iOS build → Run workflow.
+  LifeOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LifeOSUITests]
+    dependencies:
+      - target: LifeOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TEST_TARGET_NAME: LifeOS

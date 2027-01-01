@@ -8,6 +8,15 @@ import UIKit
 /// или кнопка в настройках отладочной сборки). Обычная установка остаётся пустой.
 @MainActor
 enum DemoData {
+    /// Чистый запуск для UI-тестов (`-resetDemo YES`): базы, файлы и настройки стираются до открытия хранилищ.
+    nonisolated static func eraseStorage() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        for item in (try? FileManager.default.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: item)
+        }
+        if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+    }
+
     static func seedIfEmpty(_ c: ModelContext) async {
         let hasData = !DataService.all(Area.self, c).isEmpty
             || !DataService.all(Note.self, c).isEmpty   // книги не учитываются

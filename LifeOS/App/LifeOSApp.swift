@@ -9,6 +9,9 @@ struct LifeOSApp: App {
     private let loadError: String
 
     init() {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "resetDemo") { DemoData.eraseStorage() }
+        #endif
         do {
             container = try AppContainer.make()
             loadError = ""

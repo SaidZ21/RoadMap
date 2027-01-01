@@ -8,7 +8,15 @@ on:
       screenshots:
         description: 'Снять скриншоты в симуляторе'
         type: boolean
-        default: true
+        default: false
+      ui:
+        description: 'UI-тесты: класс или тест через пробел, например CrawlTests ScenarioTests/testWords'
+        type: string
+        default: ''
+      crawl_minutes:
+        description: 'Минут обхода на раздел'
+        type: string
+        default: '4'
 
 permissions:
   contents: read
@@ -22,6 +30,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name == 'push'
     runs-on: macos-15  # macos-26: задания зависали в очереди без свободных раннеров
     timeout-minutes: 30
     steps:
@@ -66,7 +75,7 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')))")
           status=0
           xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
+            -only-testing:LifeOSTests CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
           grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | grep -v "CoreData: error:" | sed "s|$PWD/||" | sort -u | tail -80 || true
           if [ "$status" -ne 0 ] && ! grep -qE "error:|failed" test.log; then tail -40 test.log; fi
           exit $status
@@ -97,9 +106,33 @@ jobs:
             gh release create latest-build LifeOS.ipa --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" --notes "$NOTES"
           fi
 
+  # Нажимает кнопки в симуляторе: сценарии с проверками и обход всех экранов.
+  ui:
+    if: inputs.ui != ''
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: UI tests
+        env:
+          TESTS: ${{ inputs.ui }}
+          TEST_RUNNER_CRAWL_MINUTES: ${{ inputs.crawl_minutes }}
+        run: |
+          brew install xcodegen > /dev/null 2>&1
+          xcodegen generate > /dev/null
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')))")
+          only=(); for t in $TESTS; do only+=("-only-testing:LifeOSUITests/$t"); done
+          status=0
+          xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
+            "${only[@]}" CODE_SIGNING_ALLOWED=NO > ui.log 2>&1 || status=$?
+          grep -E "^CRAWL|^STEP|\.swift:[0-9]+:.*error:|Test Case .*(passed|failed)|\*\* TEST" ui.log | sed "s|$PWD/||" || tail -40 ui.log
+          for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 6000 "$f"; done
+          exit $status
+
   # Снимки экранов с демо-данными: по ним видно, как приложение выглядит, и падает ли оно на запуске.
   screenshots:
-    if: github.event_name == 'push' || inputs.screenshots
+    # macOS-минуты в закрытом репозитории ограничены, поэтому снимки — только по просьбе.
+    if: inputs.screenshots
     runs-on: macos-15
     timeout-minutes: 40
     steps:
