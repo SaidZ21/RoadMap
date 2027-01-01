@@ -92,7 +92,11 @@ final class ScenarioTests: XCTestCase {
             return XCTFail("нет поля «\(placeholder)»", file: file, line: line)
         }
         for _ in 0..<5 where field.frame.midY > app.frame.maxY - 110 { app.swipeUp(velocity: .slow) }
-        field.tap()
+        // Первое касание иногда только закрывает клавиатуру прошлого поля.
+        for _ in 0..<3 where field.value(forKey: "hasKeyboardFocus") as? Bool != true {
+            field.tap()
+            usleep(900_000)
+        }
         field.typeText(text)
     }
 
@@ -645,8 +649,17 @@ final class ScenarioTests: XCTestCase {
     func testStageMenu() {
         start(tab: 4, ["-startScreen", "plans"])
         tap("Прогресс, 50, Прочитать 12")
-        func menu(_ item: String) { tap("Действия с этапом"); tap(item) }
-        for item in ["Поставить на паузу", "Вернуть в работу", "Завершить этап", "Ниже", "Выше"] { menu(item) }
+        // Кнопка в заголовке секции для XCTest «недоступна», хотя палец её нажимает.
+        func menu(_ item: String) {
+            let button = app.buttons.matching(identifier: "Действия с этапом").allElementsBoundByIndex
+                .first { $0.frame.midY > 120 && $0.frame.midY < app.tabBars.firstMatch.frame.minY }
+            guard let button else { return XCTFail("нет меню этапа") }
+            AppDriver.tap(app, CGPoint(x: button.frame.midX, y: button.frame.midY))
+            sleep(1)
+            tap(item)
+            sleep(1)
+        }
+        for item in ["Вернуть в работу", "Поставить на паузу", "Завершить этап", "Ниже", "Выше"] { menu(item) }
         menu("Изменить")
         expect("Критерий завершения")
         tap("Готово")
