@@ -336,6 +336,7 @@ struct DeckDetailView: View {
     private func rename(to value: String) {
         for card in cards { card.deck = value }
         folders.rename(deck: name, to: value)
+        MatchRecord.move(from: name, to: value)
         context.saveOrReport()
         name = value
     }

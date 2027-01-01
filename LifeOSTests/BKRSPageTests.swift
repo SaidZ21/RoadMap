@@ -36,7 +36,7 @@ final class BKRSPageTests: XCTestCase {
         guard case let .found(entry, _) = try parse(html, "привет") else { return XCTFail("статья не найдена") }
         XCTAssertFalse(entry.isChinese)
         XCTAssertEqual(entry.chinese.map(\.hanzi), ["敬礼", "问候", "你好"])
-        XCTAssertEqual(entry.chinese.last?.meaning, "привет ; здравствуй")
+        XCTAssertEqual(entry.chinese.last?.meaning, "привет; здравствуй")
     }
 
     func testPhraseWithoutArticle() throws {

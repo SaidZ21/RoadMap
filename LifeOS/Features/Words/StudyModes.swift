@@ -675,7 +675,7 @@ struct MatchGameView: View {
     @State private var result: Double?
     @State private var prepared = false
 
-    private var recordKey: String { "matchBest." + title }
+    private var recordKey: String { MatchRecord.key(title) }
     private var best: Double? {
         let value = UserDefaults.standard.double(forKey: recordKey)
         return value > 0 ? value : nil
@@ -823,5 +823,17 @@ struct MatchGameView: View {
 
     private func format(_ seconds: Double) -> String {
         String(format: "%.1f с", seconds)
+    }
+}
+
+/// Рекорд «Подбора» привязан к имени набора: при переименовании переезжает, при слиянии остаётся лучшее время.
+enum MatchRecord {
+    static func key(_ deck: String) -> String { "matchBest." + deck }
+
+    static func move(from old: String, to new: String, _ defaults: UserDefaults = .standard) {
+        let record = defaults.double(forKey: key(old)), existing = defaults.double(forKey: key(new))
+        defaults.removeObject(forKey: key(old))
+        guard record > 0 else { return }
+        defaults.set(existing > 0 ? min(record, existing) : record, forKey: key(new))
     }
 }

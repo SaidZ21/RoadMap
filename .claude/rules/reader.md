@@ -1,7 +1,7 @@
 ---
 paths:
   - "LifeOS/Features/Library/**"
-  - "LifeOS/Core/Services/{BookConverter,BookImporter,EPUBParser,PDFReflow,ReadingUnits,ZipArchive}.swift"
+  - "LifeOS/Core/Services/{BookConverter,BookImporter,EPUBParser,PDFReflow,ZipArchive,FreeLibrary,Bookshelf}.swift"
 ---
 
 # Читалка
@@ -17,3 +17,6 @@ paths:
   модификаторов Xcode не успевает проверить.
 - `BookConverter`, `EPUBParser` и `ZipArchive` должны собираться без UIKit: их тесты идут через `swiftc`.
 - История решений: разделы «Страницы и новые форматы», «Ведущая подсветка», «Место остановки» в `PROJECT_CONTEXT.md`.
+- Любой новый файл книги попадает в библиотеку только через `Bookshelf.add`.
+- `BookBrowser` перехватывает загрузки с сайтов через необязательные методы делегатов WebKit. Ошибка в подписи
+  не даёт ошибки сборки, метод просто не вызывается: тест `testWebKitSeesDelegateMethods` это ловит.

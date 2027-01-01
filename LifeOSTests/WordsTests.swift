@@ -49,6 +49,20 @@ final class WordFolderTests: XCTestCase {
     }
 }
 
+final class MatchRecordTests: XCTestCase {
+    func testRecordFollowsDeckAndMergeKeepsBest() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "match"))
+        defer { defaults.removePersistentDomain(forName: "match") }
+        defaults.set(12.5, forKey: MatchRecord.key("a"))
+        MatchRecord.move(from: "a", to: "b", defaults)
+        XCTAssertEqual(defaults.double(forKey: MatchRecord.key("b")), 12.5)
+        XCTAssertNil(defaults.object(forKey: MatchRecord.key("a")))
+        defaults.set(20.0, forKey: MatchRecord.key("c"))
+        MatchRecord.move(from: "c", to: "b", defaults)
+        XCTAssertEqual(defaults.double(forKey: MatchRecord.key("b")), 12.5)
+    }
+}
+
 final class TextTests: XCTestCase {
     func testPinyinStandsOverEachCharacter() {
         let text = AnnotatedText("我学习中文。\n\n你好！", language: .chinese)

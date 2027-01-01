@@ -67,7 +67,7 @@ jobs:
           status=0
           xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
             CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
-          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | sed "s|$PWD/||" | sort -u | tail -80 || true
+          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | grep -v "CoreData: error:" | sed "s|$PWD/||" | sort -u | tail -80 || true
           if [ "$status" -ne 0 ] && ! grep -qE "error:|failed" test.log; then tail -40 test.log; fi
           exit $status
 
@@ -221,6 +221,13 @@ jobs:
           launch -startTab 2 -wordsScreen text; sleep 2; shot 16-text-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
+
+      - name: Print the text seen on screenshots
+        if: always()
+        continue-on-error: true  # распознавание текста — подсказка в логе, а не проверка
+        run: |
+          swiftc tools/ScreenText/main.swift -o screen-text
+          ./screen-text docs/screenshots
 
       - name: Upload screenshots
         if: always()
