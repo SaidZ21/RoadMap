@@ -927,7 +927,8 @@ final class ScenarioTests: XCTestCase {
         app.buttons["Скачать"].firstMatch.tap()
         let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'В библиотеке'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 240), "книга не скачалась")
-        back()
+        // Первое «назад» закрывает поиск, второе — экран.
+        for _ in 0..<2 where app.navigationBars["Найти книгу"].exists || app.searchFields["Автор или название, 汉字"].exists { back() }
         tap("Обложка: Дама с собачкой")
         tap("Читать")
         XCTAssertTrue(app.buttons["Закрыть книгу"].waitForExistence(timeout: 15), "скачанная книга не открылась")
