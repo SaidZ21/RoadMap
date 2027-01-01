@@ -20,7 +20,7 @@ final class CrawlTests: XCTestCase {
     private var seen: Set<String> = []
     private var crashes: [String] = []
     private var app: XCUIApplication!
-    private var name = "", tab = 0, arguments: [String] = []
+    private var section = "", tab = 0, arguments: [String] = []
     private var deadline = Date.distantFuture
     private var taps = 0, restarts = 0
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -40,11 +40,11 @@ final class CrawlTests: XCTestCase {
 
     private func crawl(_ name: String, tab: Int, _ arguments: [String] = []) {
         continueAfterFailure = true
-        (self.name, self.tab, self.arguments) = (name, tab, arguments)
+        (section, self.tab, self.arguments) = (name, tab, arguments)
         deadline = Date().addingTimeInterval(budget)
         _ = open([])
         explore([])
-        print("CRAWL \(name) ИТОГ нажатий \(taps), экранов \(seen.count), перезапусков \(restarts), падений \(crashes.count)\(Date() < deadline ? "" : ", время вышло")")
+        print("CRAWL \(section) ИТОГ нажатий \(taps), экранов \(seen.count), перезапусков \(restarts), падений \(crashes.count)\(Date() < deadline ? "" : ", время вышло")")
         XCTAssertEqual(crashes, [], "приложение упало")
     }
 
@@ -61,7 +61,7 @@ final class CrawlTests: XCTestCase {
         var screen = AppDriver.elements(app)
         let title = screenTitle(screen)
         guard seen.insert(shape(screen)).inserted else { return }
-        print("CRAWL \(name) === \(path) [\(title)] \(screen.filter { isButton($0) }.count) кнопок")
+        print("CRAWL \(section) === \(path) [\(title)] \(screen.filter { isButton($0) }.count) кнопок")
         reportUnlabeled(screen, title)
 
         while Date() < deadline, let (label, index) = candidates(screen).first(where: { !tried.contains(title + "|" + $0.0) }) {
@@ -75,14 +75,14 @@ final class CrawlTests: XCTestCase {
             if app.state != .runningForeground {
                 let crashed = app.state == .notRunning
                 if crashed { crashes.append("\(here)") }
-                print("CRAWL \(name) \(crashed ? "ПАДЕНИЕ" : "ушли из приложения") \(here)")
+                print("CRAWL \(section) \(crashed ? "ПАДЕНИЕ" : "ушли из приложения") \(here)")
                 guard open(path) else { return }
                 screen = AppDriver.elements(app)
                 continue
             }
             let after = AppDriver.elements(app)
             let changed = signature(after) != before
-            print("CRAWL \(name) \(changed ? "ок" : "БЕЗ ИЗМЕНЕНИЙ") \(here)\(system) → [\(screenTitle(after))] \(summary(after, since: screen))")
+            print("CRAWL \(section) \(changed ? "ок" : "БЕЗ ИЗМЕНЕНИЙ") \(here)\(system) → [\(screenTitle(after))] \(summary(after, since: screen))")
             if isSamePlace(after, screen) {
                 screen = after
                 continue
@@ -92,7 +92,7 @@ final class CrawlTests: XCTestCase {
             if here.count < maxDepth, !isSystem { explore(here) }
             guard Date() < deadline else { return }
             if !goBack(to: screen) {
-                guard open(path) else { return print("CRAWL \(name) не повторился путь \(path)") }
+                guard open(path) else { return print("CRAWL \(section) не повторился путь \(path)") }
             }
             screen = AppDriver.elements(app)
         }
@@ -180,7 +180,7 @@ final class CrawlTests: XCTestCase {
 
     private func reportUnlabeled(_ screen: [AppDriver.Element], _ title: String) {
         for e in screen where isButton(e) && e.label.isEmpty && e.frame.minY > 110 {
-            print("CRAWL \(name) БЕЗ ПОДПИСИ [\(title)] \(e.frame)")
+            print("CRAWL \(section) БЕЗ ПОДПИСИ [\(title)] \(e.frame)")
         }
     }
 
