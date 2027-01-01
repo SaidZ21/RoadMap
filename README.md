@@ -1,8 +1,10 @@
 # RoadMap
 
-Personal Life OS —  iOS-приложение: цели и этапы (Roadmap), единый календарь, привычки, библиотека EPUB/PDF
-с выделениями, заметки, избранное и аналитика. Всё хранится локально, без аккаунтов и серверов.
+Life OS — личное iOS-приложение: чтение книг (EPUB, FB2, PDF, TXT, DOCX и другие) с цитатами, изучение китайских слов
+и игра за чтение. Всё хранится на телефоне, без аккаунтов и серверов.
 
-- Состояние работы: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
-- План и архитектура: [docs/PLAN.md](docs/PLAN.md)
-
+- Установка на iPhone: [docs/INSTALL.md](docs/INSTALL.md)
+- Правила работы с проектом: [AGENTS.md](AGENTS.md)
+- План переработки: [docs/REWORK.md](docs/REWORK.md)
+- Журнал решений: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
+- Исходный план (архив): [docs/PLAN.md](docs/PLAN.md)
