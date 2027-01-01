@@ -26,26 +26,8 @@ enum BKRSPage {
         if noSuchWord || !related.isEmpty || page.plainText.localizedCaseInsensitiveContains("такого слова нет") {
             return .notFound(related: related)
         }
-        throw challengeToken(in: html).map(BKRSService.SearchError.challenge) ?? .unrecognizedPage
-    }
-
-    /// Значение cookie `ca`, которое просит поставить страница-заглушка; nil — страница настоящая.
-    static func challengeToken(in html: String) -> String? {
-        let page = HTMLDocument.parse(html)
-        if let field = page.first(where: { $0.tag == "input" && $0.attributes["name"] == "ca" }),
-           let value = field.attributes["value"], !value.isEmpty {
-            return value
-        }
-        for script in page.all(where: { $0.tag == "script" }) {
-            let code = script.children.map(\.text).joined()
-            guard let cookie = code.range(of: "document.cookie") else { continue }
-            // Именно присваивание `document.cookie = "ca=…"`: буквы «ca=» встречаются и в обычных скриптах страницы.
-            let assigned = code[cookie.upperBound...].drop { $0.isWhitespace || $0 == "=" || $0 == "\"" || $0 == "'" }
-            guard assigned.hasPrefix("ca=") else { continue }
-            let value = assigned.dropFirst(3).prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }
-            if !value.isEmpty { return String(value) }
-        }
-        return nil
+        let seen = page.plainText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        throw BKRSService.SearchError.unrecognizedPage(String(seen.prefix(120)))
     }
 
     // MARK: Части страницы

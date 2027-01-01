@@ -56,17 +56,10 @@ final class BKRSPageTests: XCTestCase {
         XCTAssertThrowsError(try parse("<html><body>Технические работы</body></html>", "ыы"))
     }
 
-    func testChallenge() {
-        XCTAssertEqual(BKRSPage.challengeToken(in: #"<script>document.cookie = "ca=a1B2; path=/"; location.reload();</script>"#), "a1B2")
-        XCTAssertEqual(BKRSPage.challengeToken(in: "<form><input type='hidden' name='ca' value='xyz'></form>"), "xyz")
-        XCTAssertNil(BKRSPage.challengeToken(in: "<script>document.cookie = 'theme=1';</script>"))
-    }
-
-    /// Настоящая страница со своими cookie не должна приниматься за заглушку.
-    func testArticleWithScriptsIsNotChallenge() throws {
-        let html = "<script>document.cookie = 'theme=1'; var u = '/x?ca=12';</script><div id='ch'>茶</div><div class='ru'>чай</div>"
-        XCTAssertNil(BKRSPage.challengeToken(in: html))
-        guard case .found = try parse(html, "茶") else { return XCTFail("статья не найдена") }
+    func testCheckPageIsReportedWithItsText() {
+        XCTAssertThrowsError(try parse("<script>location.reload()</script><p>Проверка\nбраузера</p>", "茶")) { error in
+            guard case BKRSService.SearchError.unrecognizedPage("Проверка браузера") = error else { return XCTFail("\(error)") }
+        }
     }
 
     func testNumbering() {

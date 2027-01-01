@@ -17,6 +17,8 @@ struct BKRSSearchView: View {
     @State private var example = ""
     @State private var history = SearchHistory.items
     @State private var started = false
+    /// Сайт словаря открыт в окне: там можно пройти проверку, после закрытия поиск повторяется.
+    @State private var site: BookSite?
     @FocusState private var searchFocused: Bool
 
     enum Phase {
@@ -46,6 +48,7 @@ struct BKRSSearchView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
             }
+            .sheet(item: $site, onDismiss: { search(query) }) { BookSiteView(site: $0) }
             .onAppear {
                 guard !started else { return }
                 started = true
@@ -95,7 +98,10 @@ struct BKRSSearchView: View {
                 Text(message).font(.subheadline).foregroundStyle(.secondary)
                 Button("Повторить") { search(query) }.buttonStyle(.bordered)
                 if let url = BKRSService.pageURL(for: query) {
-                    Link("Открыть запрос на bkrs.info", destination: url).font(.subheadline)
+                    Button("Открыть bkrs.info") {
+                        site = BookSite(title: "bkrs.info", about: "", symbol: "globe", address: url.absoluteString)
+                    }
+                    .font(.subheadline)
                 }
             }
             .card()

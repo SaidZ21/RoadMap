@@ -6,9 +6,8 @@ import Foundation
 /// `slovo.php?ch=<запрос>` и разбирает её HTML. Запрос может быть иероглифами,
 /// пиньинем или русским словом — сайт сам определяет направление перевода.
 ///
-/// Сайт показывает первой загрузке простую анти-бот заглушку: страница ставит
-/// cookie `ca=…` и перезагружает себя. Сервис делает то же самое — извлекает
-/// значение, сохраняет cookie и повторяет запрос один раз.
+/// Иногда сайт вместо статьи присылает проверку, которая рассчитана на браузер. Тогда страницу
+/// открывает настоящий браузер (`BKRSBrowser`), а если нужна рука человека — экран предлагает открыть сайт.
 enum BKRSService {
     // MARK: Результат
 
@@ -53,16 +52,15 @@ enum BKRSService {
     enum SearchError: LocalizedError {
         case badQuery
         case network(Error)
-        /// Сайт прислал заглушку вместо статьи и просит поставить cookie с этим значением.
-        case challenge(String)
-        case unrecognizedPage
+        /// Вместо статьи пришло что-то другое: проверка браузера, ошибка сайта или новая вёрстка. Внутри — начало страницы.
+        case unrecognizedPage(String)
 
         var errorDescription: String? {
             switch self {
             case .badQuery: "Пустой запрос."
             case .network(let error): "Нет связи с bkrs.info: \(error.localizedDescription)"
-            case .challenge: "bkrs.info требует проверку в браузере. Откройте сайт в Safari и повторите попытку."
-            case .unrecognizedPage: "Не удалось разобрать ответ bkrs.info. Структура сайта могла измениться — откройте слово в браузере."
+            case .unrecognizedPage(let seen):
+                "Сайт прислал не статью" + (seen.isEmpty ? "." : ": «\(seen)».") + " Откройте его кнопкой ниже: если он просит проверку, пройдите её и закройте окно."
             }
         }
     }
@@ -78,8 +76,6 @@ enum BKRSService {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
-        config.httpCookieAcceptPolicy = .always
-        config.httpShouldSetCookies = true
         return URLSession(configuration: config)
     }()
 
@@ -101,10 +97,8 @@ enum BKRSService {
         let result: SearchResult
         do {
             result = try BKRSPage.parse(try await load(url), query: trimmed, url: url)
-        } catch SearchError.challenge(let token) {
-            // Анти-бот заглушка: сохранить cookie и повторить, как это делает сама страница.
-            setChallengeCookie(token)
-            result = try BKRSPage.parse(try await load(url), query: trimmed, url: url)
+        } catch SearchError.unrecognizedPage {
+            result = try await BKRSBrowser().result(for: trimmed, url: url)
         }
         BKRSCache.store(result, for: trimmed)
         return result
@@ -119,14 +113,6 @@ enum BKRSService {
         } catch {
             throw SearchError.network(error)
         }
-    }
-
-    private static func setChallengeCookie(_ token: String) {
-        guard let cookie = HTTPCookie(properties: [
-            .domain: "bkrs.info", .path: "/", .name: "ca", .value: token,
-            .expires: Date().addingTimeInterval(86_000),
-        ]) else { return }
-        HTTPCookieStorage.shared.setCookie(cookie)
     }
 }
 
