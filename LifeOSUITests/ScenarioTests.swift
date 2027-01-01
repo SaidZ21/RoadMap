@@ -146,6 +146,8 @@ final class ScenarioTests: XCTestCase {
         tap("Добавить")
         tap("Добавить списком")
         tap("Пример")
+        expect("Добавить 1", "повторы не отсеяны")
+        for _ in 0..<2 { app.swipeUp() }
         expect("уже есть", "повторы не отмечены")
         tap("Добавить 1")
         type("лапша", into: "Мои слова")
@@ -203,7 +205,7 @@ final class ScenarioTests: XCTestCase {
         tap("Действия с набором")
         tap("Удалить набор")
         confirm("Удалить")
-        expect("Слова · 0", "набор не удалился")
+        expect("HSK 1, 0 наб. · 0 сл.", "набор не удалился или остался открыт")
     }
 
     func testSwipeCards() {
@@ -213,7 +215,7 @@ final class ScenarioTests: XCTestCase {
         tap("Отменить")
         expect("2 / 3", "отмена не вернула карточку")
         tap("Знаю")
-        tap("Учу")
+        tap("Ещё учу")
         tap("Повторить «Учу» (1)")
         tap("Знаю")
         tap("Готово")
@@ -413,7 +415,7 @@ final class ScenarioTests: XCTestCase {
         tap("Цель")
         type("Новая цель", into: "Название цели")
         tap("Готово")
-        tap("0, Новая цель")
+        tap("Прогресс, 0, Новая цель")
         type("Шаг один\n", into: "Новая задача")
         expect("Шаг один")
         tap("Отметить выполненной")
