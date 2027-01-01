@@ -46,9 +46,12 @@ final class ScenarioTests: XCTestCase {
 
     /// Точное название важнее начала; кнопка на верхнем экране важнее такой же под ним.
     private func visibleButton(_ label: String) -> XCUIElement? {
+        // Кнопка, заехавшая под панель вкладок, считается доступной, но палец попадёт в панель.
+        let bar = app.tabBars.firstMatch
+        let bottom = bar.exists && bar.isHittable ? bar.frame.minY : app.frame.maxY - 20
         for format in ["label == %@", "label BEGINSWITH %@"] {
             let found = app.buttons.matching(NSPredicate(format: format, label)).allElementsBoundByIndex
-            if let hit = found.last(where: \.isHittable) { return hit }
+            if let hit = found.last(where: { $0.isHittable && $0.frame.midY < bottom }) { return hit }
             let screen = app.frame
             if let shown = found.last(where: { !$0.frame.isEmpty && $0.frame.midY < 110 && screen.contains($0.frame) }) { return shown }
         }
@@ -71,6 +74,7 @@ final class ScenarioTests: XCTestCase {
             print("STEP нет поля «\(placeholder)»; видно: \(app.textFields.allElementsBoundByIndex.map { "\($0.placeholderValue ?? "")=\($0.value ?? "")" })")
             return XCTFail("нет поля «\(placeholder)»", file: file, line: line)
         }
+        for _ in 0..<5 where field.frame.midY > app.frame.maxY - 110 { app.swipeUp(velocity: .slow) }
         field.tap()
         field.typeText(text)
     }
@@ -585,6 +589,7 @@ final class ScenarioTests: XCTestCase {
         expect("hǎo")
         type("хорошо", into: "Перевод")
         tap("Готово")
+        sleep(1)
         tap("Папка")
         type("Reise", into: "Название")
         tap("Язык"); tap("Немецкий")
@@ -688,6 +693,8 @@ final class ScenarioTests: XCTestCase {
             tap("Готово")
             if close { tap("Закрыть книгу") }
         }
+        tap("Показать исходные страницы PDF")
+        sleep(3)
         tap("Поиск по книге")
         app.searchFields.firstMatch.tap()
         app.searchFields.firstMatch.typeText("шаг\n")
