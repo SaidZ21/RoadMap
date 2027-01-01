@@ -9,7 +9,7 @@ final class ScenarioTests: XCTestCase {
 
     /// Уменьшенный снимок экрана прямо в журнал CI: архивы с картинками не всегда можно скачать.
     override func tearDown() async throws {
-        if testRun?.hasSucceeded == false { shot(name) }
+        if (testRun?.failureCount ?? 0) > 0 { shot(name) }
     }
 
     private func shot(_ title: String) {
@@ -661,7 +661,7 @@ final class ScenarioTests: XCTestCase {
         }
         for item in ["Вернуть в работу", "Поставить на паузу", "Завершить этап", "Ниже", "Выше"] { menu(item) }
         menu("Изменить")
-        expect("Критерий завершения")
+        expect("Срок", "редактор этапа не открылся")
         tap("Готово")
         menu("Удалить")
         expect("Удалить этап вместе с задачами?")
