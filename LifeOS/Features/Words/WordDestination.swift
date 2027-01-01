@@ -56,6 +56,15 @@ struct WordDestination: Equatable {
         }
     }
 
+    /// Место для нового слова раздела `language`, если папку не выбрали.
+    @MainActor
+    mutating func placeInSection(_ language: StudyLanguage, cards: [WordCard], existing decks: [String]) {
+        guard folderID == nil, deck.isEmpty || deck == Self.newDeckTag,
+              let folder = WordFolderStore.shared.requiredFolder(language, cards: cards) else { return }
+        folderID = folder
+        adjustDeck(existing: decks)
+    }
+
     /// Кладёт слова в набор и набор — в выбранную папку.
     @MainActor
     func apply(to cards: [WordCard]) {

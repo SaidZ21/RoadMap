@@ -117,10 +117,15 @@ final class WordFolderStore {
     }
 
     /// Папка, без которой новое слово или текст попали бы в чужой раздел: немецкое слово вне папки считалось бы английским.
-    /// Для китайского и английского не нужна. Если папок языка ещё нет, создаёт её.
+    /// Для китайского и английского не нужна. nil — ещё и когда папок языка пока нет.
+    func sectionFolder(_ language: StudyLanguage, cards: [WordCard]) -> UUID? {
+        language.isDetectable ? nil : folders(language, cards: cards).first?.id
+    }
+
+    /// То же, но недостающую папку создаёт. Вызывать только при сохранении: отменённое добавление не должно оставлять пустых папок.
     func requiredFolder(_ language: StudyLanguage, cards: [WordCard]) -> UUID? {
         guard !language.isDetectable else { return nil }
-        if let folder = folders(language, cards: cards).first { return folder.id }
+        if let folder = sectionFolder(language, cards: cards) { return folder }
         let folder = WordFolder(name: language.title, symbol: "globe", language: language)
         upsert(folder)
         return folder.id

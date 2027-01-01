@@ -770,6 +770,25 @@ final class ScenarioTests: XCTestCase {
 
     // MARK: Редкие кнопки
 
+    func testCancelLeavesNoFolder() {
+        start(tab: 2)
+        tap("Немецкий")
+        tap("Добавить"); tap("Добавить списком"); tap("Отмена")
+        tap("Добавить"); tap("Одно слово"); tap("Готово")
+        expect("Слов пока нет")
+        expectNo("Немецкий, 0 наб.")
+    }
+
+    func testLinkToTask() {
+        start(tab: 4, ["-startScreen", "notes"])
+        tap("Идея: трекер")
+        tap("Связать с…")
+        tap("Тип"); tap("Задачи")
+        tap("Купить новые кроссовки")
+        expect("Связи")
+        expect("Купить новые кроссовки", "задача не связалась с заметкой")
+    }
+
     func testImportOptions() {
         start(tab: 2)
         tap("Добавить"); tap("Добавить списком")
@@ -907,7 +926,7 @@ final class ScenarioTests: XCTestCase {
         XCTAssertTrue(app.buttons["Скачать"].firstMatch.waitForExistence(timeout: 40), "ничего не нашлось")
         app.buttons["Скачать"].firstMatch.tap()
         let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'В библиотеке'")).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 90), "книга не скачалась")
+        XCTAssertTrue(saved.waitForExistence(timeout: 240), "книга не скачалась")
         back()
         tap("Обложка: Дама с собачкой")
         tap("Читать")
@@ -934,8 +953,9 @@ final class ScenarioTests: XCTestCase {
         for _ in 0..<4 where !(save.exists && save.isHittable) { app.swipeUp() }
         XCTAssertTrue(save.exists, "нет «Сохранить в Файлы»")
         save.tap()
-        sleep(4)
+        sleep(10)
         shot("files")
+        print("STEP «Файлы»: \(AppDriver.elements(app).filter { !$0.label.isEmpty }.map { "\($0.label) \(Int($0.frame.midX)),\(Int($0.frame.midY))" })")
         let done = app.buttons.matching(NSPredicate(format: "label == 'Сохранить' OR label == 'Save'")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "«Файлы» не открылись")
         done.tap()

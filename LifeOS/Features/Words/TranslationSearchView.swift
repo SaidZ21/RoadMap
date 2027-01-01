@@ -52,7 +52,7 @@ struct TranslationSearchView: View {
             }
             .onAppear {
                 let store = WordFolderStore.shared
-                if let folder = store.folders(language, cards: cards).first?.id ?? store.requiredFolder(language, cards: cards) {
+                if let folder = store.folders(language, cards: cards).first?.id {
                     destination = .inFolder(folder, existing: decks)
                 }
                 // `-bkrsQuery` — для скриншотов CI.
@@ -137,6 +137,7 @@ struct TranslationSearchView: View {
         if card.example.isEmpty { card.example = entry?.examples.first ?? "" }
         if card.note.isEmpty { card.note = entry?.summary ?? "" }
         if existing == nil { context.insert(card) }
+        if existing == nil || card.deck.isEmpty { destination.placeInSection(language, cards: cards, existing: decks) }
         destination.apply(to: [card])
         added = context.saveOrReport()
         if added { Haptics.success() }

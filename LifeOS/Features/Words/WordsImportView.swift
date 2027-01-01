@@ -9,6 +9,8 @@ struct WordsImportView: View {
     var folderID: UUID?
     /// Папка, выбранная заранее; её можно сменить.
     var suggestedFolder: UUID?
+    /// Раздел, из которого открыт импорт.
+    var language: StudyLanguage?
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -322,7 +324,10 @@ struct WordsImportView: View {
     }
 
     private func importCards() {
-        let folder = folderID ?? chosenFolder ?? (targetDeck.flatMap { store.folder(of: $0)?.id })
+        var folder = folderID ?? chosenFolder ?? (targetDeck.flatMap { store.folder(of: $0)?.id })
+        if folder == nil, targetDeck == nil, let language {
+            folder = store.requiredFolder(language, cards: (try? context.fetch(FetchDescriptor<WordCard>())) ?? [])
+        }
         var touched: [String] = []
         for item in toImport {
             let deck = item.topic ?? mainDeck

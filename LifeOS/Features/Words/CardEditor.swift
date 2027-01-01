@@ -12,6 +12,7 @@ struct CardEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var destination = WordDestination()
     @State private var destinationReady = false
+    @State private var isNew = false
     /// После удаления к карточке обращаться нельзя: база могла уже стереть её данные.
     @State private var deleted = false
 
@@ -80,6 +81,7 @@ struct CardEditorView: View {
         .onAppear {
             guard !destinationReady else { return }
             destinationReady = true
+            isNew = card.isBlank
             if let initialFolder, card.deck.isEmpty {
                 destination = .inFolder(initialFolder, existing: decks)
             } else {
@@ -92,6 +94,9 @@ struct CardEditorView: View {
             } else if card.isBlank {
                 context.delete(card)
             } else if destination.isValid {
+                if isNew, let newCardLanguage {
+                    destination.placeInSection(newCardLanguage, cards: (try? context.fetch(FetchDescriptor<WordCard>())) ?? [], existing: decks)
+                }
                 destination.apply(to: [card])
             }
             context.saveOrReport()

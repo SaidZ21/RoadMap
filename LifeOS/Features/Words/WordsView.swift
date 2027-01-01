@@ -61,7 +61,7 @@ struct WordsView: View {
             .fullScreenCover(item: $training) { mode in
                 TrainingView(mode: mode, cards: trainingSession(cards))
             }
-            .sheet(isPresented: $importing) { WordsImportView(suggestedFolder: folderForNew) }
+            .sheet(isPresented: $importing) { WordsImportView(suggestedFolder: folderForNew, language: language) }
             .sheet(isPresented: $lookingUp) { DictionarySheet(language: language, query: lookupQuery) }
             .sheet(isPresented: $newFolder) {
                 WordFolderEditor(folder: nil, language: language) { path.append(.folder($0.id)) }
@@ -83,7 +83,7 @@ struct WordsView: View {
             Button("Найти в словаре", systemImage: "magnifyingglass") { lookUp() }
             Button("Добавить списком", systemImage: "text.badge.plus", action: startImport)
             Button("Одно слово", systemImage: "plus") {
-                folderForNew = folderStore.requiredFolder(language, cards: allCards)
+                folderForNew = folderStore.sectionFolder(language, cards: allCards)
                 let card = WordCard()
                 context.insert(card)
                 editing = card
@@ -252,7 +252,7 @@ struct WordsView: View {
     }
 
     private func startImport() {
-        folderForNew = folderStore.requiredFolder(language, cards: allCards)
+        folderForNew = folderStore.sectionFolder(language, cards: allCards)
         importing = true
     }
 
