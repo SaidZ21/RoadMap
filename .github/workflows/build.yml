@@ -124,11 +124,16 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')))")
           only=(); # LifeOSTests — модульные тесты целиком, остальное — классы и тесты из LifeOSUITests
           for t in $TESTS; do [ "$t" = LifeOSTests ] && only+=("-only-testing:$t") || only+=("-only-testing:LifeOSUITests/$t"); done
+          # Приложение, которое долго держит процессор, видно по этим строкам.
+          (while sleep 15; do p=$(pgrep -x LifeOS | head -1); [ -n "$p" ] || continue
+            cpu=$(ps -o %cpu= -p "$p" | cut -d. -f1 | tr -d ' '); [ "${cpu:-0}" -gt 70 ] || continue
+            echo "BUSY $(date +%T) $cpu%" >> busy.log; [ "$(wc -l < busy.log)" -gt 5 ] || sample "$p" 1 -file /dev/stdout 2>/dev/null | grep -A40 "Call graph" | cut -c1-200 | sed 's/^/BUSY /' >> sample.log; done) &
           status=0
           xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
             "${only[@]}" CODE_SIGNING_ALLOWED=NO > ui.log 2>&1 || status=$?
           grep -E "^CRAWL|^STEP|^SHOT|\.swift:[0-9]+:.*error:|Test Case .*(passed|failed)|\*\* TEST" ui.log | sed "s|$PWD/||" || tail -40 ui.log
           for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 6000 "$f"; done
+          cat busy.log sample.log 2>/dev/null || true
           exit $status
 
   # Снимки экранов с демо-данными: по ним видно, как приложение выглядит, и падает ли оно на запуске.
