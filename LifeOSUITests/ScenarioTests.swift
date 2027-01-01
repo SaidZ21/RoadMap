@@ -45,6 +45,8 @@ final class ScenarioTests: XCTestCase {
     /// Нажимает кнопку, при необходимости прокручивая до неё экран. Нажатие — в точку экрана, как пальцем:
     /// обычный `tap()` сначала просит систему прокрутить к кнопке и на кнопках верхней панели сбоит.
     private func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let started = Date()
+        defer { if Date().timeIntervalSince(started) > 20 { print("STEP долго «\(label)»: \(Int(Date().timeIntervalSince(started))) с") } }
         _ = element(label, in: app.buttons).waitForExistence(timeout: 6)
         for attempt in 0..<7 {
             if let button = visibleButton(label) {
@@ -495,6 +497,8 @@ final class ScenarioTests: XCTestCase {
     }
 
     private func hold(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let started = Date()
+        defer { print("STEP удержание «\(label)»: \(Int(Date().timeIntervalSince(started))) с") }
         let item = element(label, in: app.buttons)
         for _ in 0..<5 where !(item.exists && item.isHittable) { app.swipeUp(velocity: .slow) }
         guard item.exists else { return XCTFail("нет «\(label)»", file: file, line: line) }
@@ -861,7 +865,7 @@ final class ScenarioTests: XCTestCase {
         start(tab: 2)
         tap("Найти слово в словаре")
         type("鲸鱼\n", into: "Иероглифы")
-        XCTAssertTrue(app.buttons["Добавить в слова"].waitForExistence(timeout: 40), "БКРС не ответил")
+        XCTAssertTrue(app.buttons["Добавить в слова"].waitForExistence(timeout: 60), "БКРС не ответил")
         tap("Произнести")
         tap("Добавить в слова")
         expect("Добавлено")
@@ -884,7 +888,8 @@ final class ScenarioTests: XCTestCase {
         tap("Найти и перевести слово")
         app.textFields.firstMatch.tap()
         app.textFields.firstMatch.typeText("whale\n")
-        sleep(6)
+        // В симуляторе вместо перевода Apple открывает окно «не поддерживается».
+        if app.buttons["Done"].waitForExistence(timeout: 8) { app.buttons["Done"].tap(); sleep(1) }
         type("кит", into: "Перев")
         tap("Добавить в слова")
         expect("Добавлено")
@@ -900,7 +905,7 @@ final class ScenarioTests: XCTestCase {
         app.searchFields.firstMatch.tap()
         app.searchFields.firstMatch.typeText("Дама с собачкой\n")
         XCTAssertTrue(app.buttons["Скачать"].firstMatch.waitForExistence(timeout: 40), "ничего не нашлось")
-        tap("Скачать")
+        app.buttons["Скачать"].firstMatch.tap()
         let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'В библиотеке'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 90), "книга не скачалась")
         back()
@@ -925,14 +930,16 @@ final class ScenarioTests: XCTestCase {
         tap("Сохранить или отправить файл")
         sleep(3)
         shot("share")
-        let save = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Сохранить в' AND label CONTAINS 'айл'")).firstMatch
+        let save = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Сохранить в' OR label == 'Save to Files'")).firstMatch
         for _ in 0..<4 where !(save.exists && save.isHittable) { app.swipeUp() }
         XCTAssertTrue(save.exists, "нет «Сохранить в Файлы»")
         save.tap()
         sleep(4)
         shot("files")
-        tap("Сохранить")
-        sleep(3)
+        let done = app.buttons.matching(NSPredicate(format: "label == 'Сохранить' OR label == 'Save'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "«Файлы» не открылись")
+        done.tap()
+        sleep(4)
         tap("Удалить все данные")
         confirm("Удалить всё")
         sleep(2)
@@ -943,7 +950,7 @@ final class ScenarioTests: XCTestCase {
         XCTAssertTrue(file.waitForExistence(timeout: 10), "копии нет в «Файлах»")
         file.tap()
         sleep(2)
-        if app.buttons["Открыть"].exists { app.buttons["Открыть"].tap() }
+        for name in ["Открыть", "Open"] where app.buttons[name].exists { app.buttons[name].tap() }
         expect("Добавлено записей", "копия не восстановилась")
         tap("OK")
         app.tabBars.buttons["Библиотека"].tap()

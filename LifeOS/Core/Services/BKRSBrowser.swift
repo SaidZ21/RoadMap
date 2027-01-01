@@ -8,14 +8,16 @@ final class BKRSBrowser {
     private let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
 
     /// Ждёт, пока на странице появится статья: сайт может перезагрузить страницу сам.
-    func result(for query: String, url: URL, timeout: Duration = .seconds(15)) async throws -> BKRSService.SearchResult {
+    func result(for query: String, url: URL, timeout: Duration = .seconds(30)) async throws -> BKRSService.SearchResult {
         webView.load(URLRequest(url: url))
         defer { webView.stopLoading() }
         let deadline = ContinuousClock.now + timeout
         var failure = BKRSService.SearchError.unrecognizedPage("")
         while ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(500))
-            guard !webView.isLoading, let html = try? await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String else { continue }
+            // Не ждём картинки и счётчики сайта: статья готова, как только разобрана сама страница.
+            let script = "document.readyState === 'loading' ? null : document.documentElement.outerHTML"
+            guard let html = try? await webView.evaluateJavaScript(script) as? String else { continue }
             do {
                 return try BKRSPage.parse(html, query: query, url: url)
             } catch let error as BKRSService.SearchError {
