@@ -126,7 +126,7 @@ jobs:
           status=0
           xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
             "${only[@]}" CODE_SIGNING_ALLOWED=NO > ui.log 2>&1 || status=$?
-          grep -E "^CRAWL|^STEP|\.swift:[0-9]+:.*error:|Test Case .*(passed|failed)|\*\* TEST" ui.log | sed "s|$PWD/||" || tail -40 ui.log
+          grep -E "^CRAWL|^STEP|^SHOT|\.swift:[0-9]+:.*error:|Test Case .*(passed|failed)|\*\* TEST" ui.log | sed "s|$PWD/||" || tail -40 ui.log
           for f in ~/Library/Logs/DiagnosticReports/LifeOS*; do [ -f "$f" ] && head -c 6000 "$f"; done
           exit $status
 

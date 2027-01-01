@@ -7,6 +7,20 @@ final class ScenarioTests: XCTestCase {
 
     override func setUp() async throws { continueAfterFailure = false }
 
+    /// Уменьшенный снимок экрана прямо в журнал CI: архивы с картинками не всегда можно скачать.
+    override func tearDown() async throws {
+        if testRun?.hasSucceeded == false { shot(name) }
+    }
+
+    private func shot(_ title: String) {
+        let image = XCUIScreen.main.screenshot().image
+        let size = CGSize(width: 360, height: 360 * image.size.height / image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.4) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        print("SHOT \(title) \(data.base64EncodedString())")
+    }
+
     // MARK: Помощники
 
     private func start(tab: Int, _ extra: [String] = []) {
@@ -34,10 +48,13 @@ final class ScenarioTests: XCTestCase {
         _ = element(label, in: app.buttons).waitForExistence(timeout: 6)
         for attempt in 0..<7 {
             if let button = visibleButton(label) {
-                AppDriver.tap(app, CGPoint(x: button.frame.midX, y: button.frame.midY))
+                // Крайняя плитка ряда видна частично: палец должен попасть в видимую часть.
+                let visible = button.frame.intersection(app.frame)
+                AppDriver.tap(app, CGPoint(x: visible.midX, y: visible.midY))
                 usleep(700_000)
                 return
             }
+            if attempt == 0 { print("STEP прокрутка до «\(label)»"); shot("scroll") }
             if attempt < 6 { app.swipeUp(velocity: .slow) }
         }
         print("STEP нет кнопки «\(label)»; видно: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
@@ -701,7 +718,7 @@ final class ScenarioTests: XCTestCase {
         let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", Страница ")).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 8), "поиск по PDF ничего не нашёл")
         hit.tap()
-        expect("Страница ")
+        expect("Сохранить в избранное", "найденное место не открылось")
     }
 
     func testTopBooksAndBookStatus() {

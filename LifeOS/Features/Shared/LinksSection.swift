@@ -35,9 +35,10 @@ struct LinksSection: View {
             } label: {
                 Label("Связать с…", systemImage: "link.badge.plus")
             }
-        }
-        .sheet(isPresented: $showPicker) {
-            LinkPicker(owner: owner)
+            // На кнопке, а не на секции: модификатор секции достаётся каждой строке, и окно открывалось бы несколько раз.
+            .sheet(isPresented: $showPicker) {
+                LinkPicker(owner: owner)
+            }
         }
     }
 }
@@ -183,28 +184,28 @@ struct AttachmentsSection: View {
             } label: {
                 Label("Прикрепить файл", systemImage: "plus")
             }
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                for url in urls {
-                    do {
-                        let file = try FileStore.importAttachment(from: url)
-                        context.insert(FileAttachment(storedName: file.stored, originalName: file.original,
-                                                      ownerKind: owner.kind, ownerID: owner.id))
-                    } catch {
-                        errorText = error.localizedDescription
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls):
+                    for url in urls {
+                        do {
+                            let file = try FileStore.importAttachment(from: url)
+                            context.insert(FileAttachment(storedName: file.stored, originalName: file.original,
+                                                          ownerKind: owner.kind, ownerID: owner.id))
+                        } catch {
+                            errorText = error.localizedDescription
+                        }
                     }
+                case .failure(let error):
+                    errorText = error.localizedDescription
                 }
-            case .failure(let error):
-                errorText = error.localizedDescription
             }
-        }
-        .quickLookPreview($previewURL)
-        .alert("Не удалось прикрепить файл", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
+            .quickLookPreview($previewURL)
+            .alert("Не удалось прикрепить файл", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
         }
     }
 }
