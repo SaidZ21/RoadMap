@@ -7,6 +7,8 @@ import UIKit
 struct WordsImportView: View {
     var targetDeck: String?
     var folderID: UUID?
+    /// Папка, выбранная заранее; её можно сменить.
+    var suggestedFolder: UUID?
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -298,7 +300,7 @@ struct WordsImportView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        chosenFolder = folderID
+        chosenFolder = folderID ?? suggestedFolder
         if UserDefaults.standard.string(forKey: "wordsScreen") == "import" {
             text = Self.sample
             chosenFolder = store.folders.first?.id

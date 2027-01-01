@@ -51,8 +51,9 @@ struct TranslationSearchView: View {
                 }
             }
             .onAppear {
-                if let folder = WordFolderStore.shared.folders(language, cards: cards).first {
-                    destination = .inFolder(folder.id, existing: decks)
+                let store = WordFolderStore.shared
+                if let folder = store.folders(language, cards: cards).first?.id ?? store.requiredFolder(language, cards: cards) {
+                    destination = .inFolder(folder, existing: decks)
                 }
                 // `-bkrsQuery` — для скриншотов CI.
                 query = initialQuery.isEmpty ? UserDefaults.standard.string(forKey: "bkrsQuery") ?? "" : initialQuery

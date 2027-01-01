@@ -116,6 +116,16 @@ final class WordFolderStore {
         folders.filter { self.language(of: $0, cards: cards) == language }
     }
 
+    /// Папка, без которой новое слово или текст попали бы в чужой раздел: немецкое слово вне папки считалось бы английским.
+    /// Для китайского и английского не нужна. Если папок языка ещё нет, создаёт её.
+    func requiredFolder(_ language: StudyLanguage, cards: [WordCard]) -> UUID? {
+        guard !language.isDetectable else { return nil }
+        if let folder = folders(language, cards: cards).first { return folder.id }
+        let folder = WordFolder(name: language.title, symbol: "globe", language: language)
+        upsert(folder)
+        return folder.id
+    }
+
     private func save() {
         guard !isUnreadable else { return }
         do {

@@ -228,6 +228,7 @@ struct NoteEditorView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("Действия с заметкой")
             }
         }
         .onChange(of: note.body) { _, _ in note.updatedAt = Date() }

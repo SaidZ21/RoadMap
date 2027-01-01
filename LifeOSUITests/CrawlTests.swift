@@ -15,15 +15,14 @@ final class CrawlTests: XCTestCase {
         }
     }
 
-    private struct Place {
-        var path: [Step]
-        var depth: Int
-    }
-
-    private let maxDepth = 5
+    private let maxDepth = 6
     private var tried: Set<String> = []
     private var seen: Set<String> = []
     private var crashes: [String] = []
+    private var app: XCUIApplication!
+    private var name = "", tab = 0, arguments: [String] = []
+    private var deadline = Date.distantFuture
+    private var taps = 0, restarts = 0
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     func testToday() { crawl("Сегодня", tab: 0) }
@@ -41,75 +40,103 @@ final class CrawlTests: XCTestCase {
 
     private func crawl(_ name: String, tab: Int, _ arguments: [String] = []) {
         continueAfterFailure = true
-        let deadline = Date().addingTimeInterval(budget)
-        var queue = [Place(path: [], depth: 0)]
-        var taps = 0
+        (self.name, self.tab, self.arguments) = (name, tab, arguments)
+        deadline = Date().addingTimeInterval(budget)
+        _ = open([])
+        explore([])
+        print("CRAWL \(name) ИТОГ нажатий \(taps), экранов \(seen.count), перезапусков \(restarts), падений \(crashes.count)\(Date() < deadline ? "" : ", время вышло")")
+        XCTAssertEqual(crashes, [], "приложение упало")
+    }
 
-        func open(_ path: [Step]) -> XCUIApplication? {
-            let app = AppDriver.launch(tab: tab, arguments)
-            sleep(arguments.contains("-startBook") ? 5 : 3)
-            for step in path {
-                guard perform(step, app) else { return nil }
-            }
-            return app
-        }
+    /// Чистый запуск и повтор пути до экрана.
+    private func open(_ path: [Step]) -> Bool {
+        restarts += 1
+        app = AppDriver.launch(tab: tab, arguments)
+        sleep(arguments.contains("-startBook") ? 5 : 3)
+        return path.allSatisfy { perform($0) }
+    }
 
-        while !queue.isEmpty, Date() < deadline {
-            let place = queue.removeFirst()
-            guard var app = open(place.path) else {
-                print("CRAWL \(name) ? не повторился путь \(place.path)")
+    /// Нажимает всё на текущем экране, заходит в каждый новый экран и возвращается.
+    private func explore(_ path: [Step]) {
+        var screen = AppDriver.elements(app)
+        let title = screenTitle(screen)
+        guard seen.insert(shape(screen)).inserted else { return }
+        print("CRAWL \(name) === \(path) [\(title)] \(screen.filter { isButton($0) }.count) кнопок")
+        reportUnlabeled(screen, title)
+
+        while Date() < deadline, let (label, index) = candidates(screen).first(where: { !tried.contains(title + "|" + $0.0) }) {
+            tried.insert(title + "|" + label)
+            let before = signature(screen)
+            let step = Step.tap(label, index)
+            guard perform(step) else { continue }
+            taps += 1
+            let system = dismissSystemAlert()
+            let here = path + [step]
+            if app.state != .runningForeground {
+                let crashed = app.state == .notRunning
+                if crashed { crashes.append("\(here)") }
+                print("CRAWL \(name) \(crashed ? "ПАДЕНИЕ" : "ушли из приложения") \(here)")
+                guard open(path) else { return }
+                screen = AppDriver.elements(app)
                 continue
             }
-            var screen = AppDriver.elements(app)
-            let title = screenTitle(screen)
-            print("CRAWL \(name) === \(place.path) [\(title)] \(screen.filter { isButton($0) }.count) кнопок")
-            reportUnlabeled(screen, name, title)
-
-            var pending = candidates(screen, title)
-            while !pending.isEmpty, Date() < deadline {
-                let (label, index) = pending.removeFirst()
-                guard tried.insert(title + "|" + label).inserted else { continue }
-                let before = signature(screen)
-                let step = Step.tap(label, index)
-                guard perform(step, app) else { continue }
-                taps += 1
-                let system = dismissSystemAlert()
-                let path = place.path + [step]
-                if app.state == .notRunning {
-                    crashes.append("\(path)")
-                    print("CRAWL \(name) ПАДЕНИЕ \(path)")
-                } else if app.state != .runningForeground {
-                    print("CRAWL \(name) ушли из приложения \(path)")
-                } else {
-                    let after = AppDriver.elements(app)
-                    let changed = signature(after) != before
-                    print("CRAWL \(name) \(changed ? "ок" : "БЕЗ ИЗМЕНЕНИЙ") \(path)\(system) → [\(screenTitle(after))] \(summary(after, since: screen))")
-                    if !changed { continue }
-                    if place.depth < maxDepth, seen.insert(shape(after)).inserted {
-                        queue.append(Place(path: path, depth: place.depth + 1))
-                    }
-                }
-                guard !pending.isEmpty, let again = open(place.path) else { break }
-                app = again
-                screen = AppDriver.elements(app)
+            let after = AppDriver.elements(app)
+            let changed = signature(after) != before
+            print("CRAWL \(name) \(changed ? "ок" : "БЕЗ ИЗМЕНЕНИЙ") \(here)\(system) → [\(screenTitle(after))] \(summary(after, since: screen))")
+            if isSamePlace(after, screen) {
+                screen = after
+                continue
             }
-            // Часть кнопок ниже края экрана: следующий «экран» — тот же, но прокрученный.
-            if place.depth < maxDepth, let again = open(place.path) {
-                let before = signature(AppDriver.elements(again))
-                _ = perform(.scroll, again)
-                let after = AppDriver.elements(again)
-                if signature(after) != before, seen.insert(shape(after)).inserted {
-                    queue.insert(Place(path: place.path + [.scroll], depth: place.depth + 1), at: 0)
-                }
+            // Файлы и отправка — экраны самой iOS: проверяется только то, что они открылись.
+            let isSystem = after.contains { $0.label.hasPrefix("DOC.") || $0.label == "FullDocumentManagerViewControllerNavigationBar" || $0.label == "ActivityListView" }
+            if here.count < maxDepth, !isSystem { explore(here) }
+            guard Date() < deadline else { return }
+            if !goBack(to: screen) {
+                guard open(path) else { return print("CRAWL \(name) не повторился путь \(path)") }
             }
+            screen = AppDriver.elements(app)
         }
-        print("CRAWL \(name) ИТОГ нажатий \(taps), экранов \(seen.count + 1), не разобрано \(queue.count), падений \(crashes.count)")
-        XCTAssertEqual(crashes, [], "приложение упало")
+        // Остальные кнопки ниже края экрана: тот же экран, но прокрученный.
+        guard Date() < deadline, here(path) < 5 else { return }
+        let before = signature(AppDriver.elements(app))
+        _ = perform(.scroll)
+        if signature(AppDriver.elements(app)) != before { explore(path + [.scroll]) }
+    }
+
+    private func here(_ path: [Step]) -> Int {
+        path.reversed().prefix { if case .scroll = $0 { true } else { false } }.count
+    }
+
+    /// Тот же экран: название и хотя бы половина кнопок на месте (переключился фильтр, изменилось значение).
+    private func isSamePlace(_ a: [AppDriver.Element], _ b: [AppDriver.Element]) -> Bool {
+        let x = Set(a.filter { isButton($0) }.map(\.label)), y = Set(b.filter { isButton($0) }.map(\.label))
+        return screenTitle(a) == screenTitle(b) && (y.isEmpty || x.intersection(y).count * 2 >= y.count)
+    }
+
+    /// Как вернулся бы человек: «Отмена», «Закрыть», стрелка назад, смахнуть лист, нажать мимо меню.
+    private func goBack(to screen: [AppDriver.Element]) -> Bool {
+        for _ in 0..<4 {
+            let now = AppDriver.elements(app)
+            if isSamePlace(now, screen) { return true }
+            let buttons = now.filter { isButton($0) && $0.enabled }
+            if let close = buttons.first(where: { b in ["Отмена", "Отменить", "Закрыть", "Закрыть книгу", "Закрыть тренировку", "OK"].contains(b.label) }) {
+                AppDriver.tap(app, CGPoint(x: close.frame.midX, y: close.frame.midY))
+            } else if let arrow = buttons.first(where: { $0.frame.minX < 30 && $0.frame.midY > 45 && $0.frame.midY < 110 && $0.frame.width < 200 }) {
+                AppDriver.tap(app, CGPoint(x: arrow.frame.midX, y: arrow.frame.midY))
+            } else if let done = buttons.first(where: { $0.label == "Готово" }) {
+                AppDriver.tap(app, CGPoint(x: done.frame.midX, y: done.frame.midY))
+            } else {
+                AppDriver.tap(app, CGPoint(x: 196, y: 52))
+            }
+            usleep(900_000)
+            guard app.state == .runningForeground else { return false }
+        }
+        return isSamePlace(AppDriver.elements(app), screen)
     }
 
     // MARK: Действия
 
-    private func perform(_ step: Step, _ app: XCUIApplication) -> Bool {
+    private func perform(_ step: Step) -> Bool {
         switch step {
         case .scroll:
             app.swipeUp()
@@ -118,7 +145,7 @@ final class CrawlTests: XCTestCase {
             guard same.indices.contains(index) else { return false }
             AppDriver.tap(app, CGPoint(x: same[index].frame.midX, y: same[index].frame.midY))
         }
-        usleep(900_000)
+        usleep(700_000)
         return true
     }
 
@@ -137,7 +164,7 @@ final class CrawlTests: XCTestCase {
     }
 
     /// Одинаковые строки списка проверяются на двух примерах: сотня книг не даёт ста разных кнопок.
-    private func candidates(_ screen: [AppDriver.Element], _ title: String) -> [(String, Int)] {
+    private func candidates(_ screen: [AppDriver.Element]) -> [(String, Int)] {
         var counts: [String: Int] = [:], rows: [String: Int] = [:]
         var result: [(String, Int)] = []
         for e in screen where isButton(e) {
@@ -151,8 +178,8 @@ final class CrawlTests: XCTestCase {
         return result
     }
 
-    private func reportUnlabeled(_ screen: [AppDriver.Element], _ name: String, _ title: String) {
-        for e in screen where isButton(e) && e.label.isEmpty {
+    private func reportUnlabeled(_ screen: [AppDriver.Element], _ title: String) {
+        for e in screen where isButton(e) && e.label.isEmpty && e.frame.minY > 110 {
             print("CRAWL \(name) БЕЗ ПОДПИСИ [\(title)] \(e.frame)")
         }
     }

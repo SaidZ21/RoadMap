@@ -169,6 +169,7 @@ struct SwipeCardsView: View {
         } label: {
             Image(systemName: "slider.horizontal.3")
         }
+        .accessibilityLabel("Настройки карточек")
     }
 
     // MARK: Логика

@@ -36,6 +36,7 @@ struct WordsView: View {
     @State private var lookingUp = false
     @State private var lookupQuery = ""
     @State private var newFolder = false
+    @State private var folderForNew: UUID?
     @State private var path: [WordsRoute] = []
     @State private var demoHandled = false
     private var folderStore: WordFolderStore { WordFolderStore.shared }
@@ -55,12 +56,12 @@ struct WordsView: View {
             .navigationTitle("Слова")
             .toolbar { addMenu }
             .sheet(item: $editing) { card in
-                NavigationStack { CardEditorView(card: card, decks: allDecks, newCardLanguage: language) }
+                NavigationStack { CardEditorView(card: card, decks: allDecks, initialFolder: card.isBlank ? folderForNew : nil, newCardLanguage: language) }
             }
             .fullScreenCover(item: $training) { mode in
                 TrainingView(mode: mode, cards: trainingSession(cards))
             }
-            .sheet(isPresented: $importing) { WordsImportView() }
+            .sheet(isPresented: $importing) { WordsImportView(suggestedFolder: folderForNew) }
             .sheet(isPresented: $lookingUp) { DictionarySheet(language: language, query: lookupQuery) }
             .sheet(isPresented: $newFolder) {
                 WordFolderEditor(folder: nil, language: language) { path.append(.folder($0.id)) }
@@ -80,8 +81,9 @@ struct WordsView: View {
     private var addMenu: some View {
         Menu {
             Button("Найти в словаре", systemImage: "magnifyingglass") { lookUp() }
-            Button("Добавить списком", systemImage: "text.badge.plus") { importing = true }
+            Button("Добавить списком", systemImage: "text.badge.plus", action: startImport)
             Button("Одно слово", systemImage: "plus") {
+                folderForNew = folderStore.requiredFolder(language, cards: allCards)
                 let card = WordCard()
                 context.insert(card)
                 editing = card
@@ -122,7 +124,7 @@ struct WordsView: View {
                     Text("Слов пока нет").font(.headline)
                     Text("Найдите слово в словаре, вставьте готовый список или выделите слово в книге.")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    Button("Добавить списком") { importing = true }.buttonStyle(.bordered).tint(Brand.accent)
+                    Button("Добавить списком", action: startImport).buttonStyle(.bordered).tint(Brand.accent)
                 }
                 .padding(.vertical, 6)
             }
@@ -247,6 +249,11 @@ struct WordsView: View {
                 Button { editing = card } label: { WordRow(card: card) }.cardRow()
             }
         }
+    }
+
+    private func startImport() {
+        folderForNew = folderStore.requiredFolder(language, cards: allCards)
+        importing = true
     }
 
     private func lookUp(_ text: String = "") {

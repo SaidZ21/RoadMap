@@ -24,12 +24,17 @@ enum AppDriver {
     /// чужие сайты тест не нажимает, а вкладки обходит отдельными запусками.
     static func elements(_ app: XCUIApplication) -> [Element] {
         guard let root = try? app.snapshot() else { return [] }
-        let screen = root.frame
+        var screen = root.frame
+        // Кнопки под панелью вкладок не нажать: палец попадёт во вкладку.
+        func tabBar(_ node: XCUIElementSnapshot) -> CGRect? {
+            node.elementType == .tabBar ? node.frame : node.children.lazy.compactMap(tabBar).first
+        }
+        if let bar = tabBar(root), bar.minY > 0 { screen.size.height = bar.minY }
         var result: [Element] = []
         func walk(_ node: XCUIElementSnapshot) {
             if [.webView, .keyboard, .tabBar, .statusBar].contains(node.elementType) { return }
             let label = node.label.isEmpty ? node.identifier : node.label
-            if !node.frame.isEmpty, screen.contains(CGPoint(x: node.frame.midX, y: node.frame.midY)) {
+            if !node.frame.isEmpty, !label.contains("полоса прокрутки"), screen.contains(CGPoint(x: node.frame.midX, y: node.frame.midY)) {
                 result.append(Element(type: node.elementType, label: label, value: node.value.map { "\($0)" } ?? "",
                                       frame: node.frame, enabled: node.isEnabled, selected: node.isSelected))
             }

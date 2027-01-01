@@ -30,6 +30,9 @@ enum StudyLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
     var wordPlaceholder: String { self == .chinese ? "汉字" : "Слово" }
     var transcriptionTitle: String { self == .chinese ? "Пиньинь" : "Транскрипция (необязательно)" }
 
+    /// Язык, который видно по самому слову. Немецкий, французский и испанский от английского так не отличить.
+    var isDetectable: Bool { self == .chinese || self == .english }
+
     /// Язык по письменности: иероглифы — китайский, остальное — английский, самый частый случай.
     /// Точный язык задаёт папка, в которой лежит набор.
     static func detect(_ text: String) -> StudyLanguage { Chinese.containsHanzi(text) ? .chinese : .english }

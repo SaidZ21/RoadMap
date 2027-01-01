@@ -12,7 +12,7 @@ enum TrainingMode: String, CaseIterable, Identifiable {
         }
     }
 
-        var symbol: String {
+    var symbol: String {
         switch self {
         case .flip: "rectangle.on.rectangle.angled"
         case .choice: "square.grid.2x2"

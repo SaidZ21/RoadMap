@@ -151,6 +151,7 @@ struct TaskDetailView: View {
                         CheckCircle(isOn: task.isDone, color: Palette.color(task.colorKey))
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(task.isDone ? "Отметить невыполненной" : "Отметить выполненной")
                     TextField("Что нужно сделать", text: $task.title, axis: .vertical)
                         .font(.title3.weight(.semibold))
                 }
@@ -171,7 +172,7 @@ struct TaskDetailView: View {
                 OptionalDatePicker(title: "Крайний срок", date: $task.dueDate)
             }
 
-            Section("Roadmap") {
+            Section("План") {
                 Picker("Цель", selection: $task.goal) {
                     Text("Входящие").tag(Optional<Goal>.none)
                     ForEach(goals) { goal in
@@ -246,6 +247,7 @@ private struct SubtaskRow: View {
                 CheckCircle(isOn: task.isDone, size: 22)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(task.isDone ? "Отметить невыполненной" : "Отметить выполненной")
             TextField("Подзадача", text: $task.title)
                 .strikethrough(task.isDone)
                 .foregroundStyle(task.isDone ? Color.secondary : Color.primary)

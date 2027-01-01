@@ -108,6 +108,7 @@ struct GoalDetailView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("Действия с целью")
         }
         .sheet(item: $sheet) { $0.view }
         .confirmationDialog("Удалить этап вместе с задачами?", isPresented: Binding(get: { stageToDelete != nil }, set: { if !$0 { stageToDelete = nil } }), titleVisibility: .visible) {

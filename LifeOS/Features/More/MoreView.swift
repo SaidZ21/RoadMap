@@ -119,7 +119,7 @@ struct SettingsView: View {
 
             Section("О приложении") {
                 LabeledContent("Версия", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                Text("Personal Life OS — личная система целей, знаний и времени. Без аккаунтов, серверов и предустановленного содержимого.")
+                Text("Life OS — чтение книг и изучение слов. Без аккаунтов и серверов.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

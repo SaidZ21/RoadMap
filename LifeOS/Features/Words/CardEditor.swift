@@ -12,6 +12,8 @@ struct CardEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var destination = WordDestination()
     @State private var destinationReady = false
+    /// После удаления к карточке обращаться нельзя: база могла уже стереть её данные.
+    @State private var deleted = false
 
     private var language: StudyLanguage {
         if let id = destination.folderID, let language = WordFolderStore.shared.folder(id: id)?.language { return language }
@@ -19,6 +21,10 @@ struct CardEditorView: View {
     }
 
     var body: some View {
+        if !deleted { form }
+    }
+
+    private var form: some View {
         Form {
             Section("Слово") {
                 HStack {
@@ -59,6 +65,7 @@ struct CardEditorView: View {
                     card.dueAt = Date()
                 }
                 Button("Удалить слово", role: .destructive) {
+                    deleted = true
                     context.delete(card)
                     dismiss()
                 }
@@ -80,9 +87,11 @@ struct CardEditorView: View {
             }
         }
         .onDisappear {
-            if !card.isDeleted, card.isBlank {
+            if deleted {
+                // Осталось только сохранить удаление.
+            } else if card.isBlank {
                 context.delete(card)
-            } else if !card.isDeleted, destination.isValid {
+            } else if destination.isValid {
                 destination.apply(to: [card])
             }
             context.saveOrReport()

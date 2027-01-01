@@ -159,7 +159,10 @@ struct DeckDetailView: View {
                     Button { editing = card } label: { WordRow(card: card) }
                         .cardRow()
                         .swipeActions {
-                            Button("Удалить", role: .destructive) { context.delete(card) }
+                            Button("Удалить", role: .destructive) {
+                                context.delete(card)
+                                context.saveOrReport()
+                            }
                         }
                 }
             } header: {
@@ -314,11 +317,13 @@ struct DeckDetailView: View {
                     card.box = 0
                     card.dueAt = Date()
                 }
+                context.saveOrReport()
             }
             Button("Удалить набор", systemImage: "trash", role: .destructive) { confirmDelete = true }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+        .accessibilityLabel("Действия с набором")
     }
 
     private func addWord() {
@@ -472,6 +477,7 @@ struct WordFolderDetailView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("Действия с папкой")
         }
         .navigationDestination(item: $openDeck) { DeckDetailView(deckName: $0) }
         .sheet(item: $newCard) { card in

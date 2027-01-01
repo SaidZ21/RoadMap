@@ -312,7 +312,7 @@ struct LearnView: View {
             Spacer()
             Image(systemName: "checkmark.seal").font(.system(size: 64)).foregroundStyle(Brand.sage)
             Text("Все слова выучены!").font(.title2.weight(.bold)).fontDesign(.serif)
-            Text("\(items.count) слов, без ошибок с первого раза: \(items.filter { !$0.missed }.count)")
+            Text("\(Plural.ru(items.count, "слово", "слова", "слов")), без ошибок с первого раза: \(items.filter { !$0.missed }.count)")
                 .foregroundStyle(.secondary)
             Spacer()
             Button("Пройти ещё раз") { prepared = false; start() }.buttonStyle(.bordered).controlSize(.large)
@@ -477,7 +477,7 @@ struct WordTestView: View {
             Section {
                 Stepper("Вопросов: \(count)", value: $count, in: min(1, usable.count)...max(usable.count, 1))
             } footer: {
-                Text("В наборе \(usable.count) слов.")
+                Text("В наборе " + Plural.ru(usable.count, "слово", "слова", "слов") + ".")
             }
             Section("Типы вопросов") {
                 Toggle("Верно / неверно", isOn: $useTrueFalse)

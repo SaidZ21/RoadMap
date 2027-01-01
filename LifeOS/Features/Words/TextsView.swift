@@ -8,6 +8,7 @@ struct TextsView: View {
     var folderID: UUID?
     @Environment(\.modelContext) private var context
     @Query(sort: \StudyText.updatedAt, order: .reverse) private var allTexts: [StudyText]
+    @Query private var cards: [WordCard]
     @State private var created: StudyText?
     private var store: WordFolderStore { WordFolderStore.shared }
 
@@ -81,7 +82,7 @@ struct TextsView: View {
     private func add() {
         let text = StudyText()
         context.insert(text)
-        if let folderID { store.move(text: text.uid, to: folderID) }
+        if let folder = folderID ?? store.requiredFolder(language, cards: cards) { store.move(text: text.uid, to: folder) }
         created = text
     }
 }

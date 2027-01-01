@@ -14,6 +14,7 @@ status=0
 echo "== Swift: синтаксис"
 "$venv/bin/python" tools/check.py LifeOS || status=1
 "$venv/bin/python" tools/check.py LifeOSTests || status=1
+"$venv/bin/python" tools/check.py LifeOSUITests || status=1
 
 echo "== Читалка: JavaScript внутри EPUBReader.swift"
 js="$(mktemp -d)/reader.js"
