@@ -26,7 +26,7 @@ enum BKRSPage {
         if noSuchWord || !related.isEmpty || page.plainText.localizedCaseInsensitiveContains("такого слова нет") {
             return .notFound(related: related)
         }
-        throw BKRSService.SearchError.unrecognizedPage
+        throw challengeToken(in: html).map(BKRSService.SearchError.challenge) ?? .unrecognizedPage
     }
 
     /// Значение cookie `ca`, которое просит поставить страница-заглушка; nil — страница настоящая.
@@ -38,9 +38,11 @@ enum BKRSPage {
         }
         for script in page.all(where: { $0.tag == "script" }) {
             let code = script.children.map(\.text).joined()
-            guard let cookie = code.range(of: "document.cookie"),
-                  let name = code.range(of: "ca=", range: cookie.upperBound..<code.endIndex) else { continue }
-            let value = code[name.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }
+            guard let cookie = code.range(of: "document.cookie") else { continue }
+            // Именно присваивание `document.cookie = "ca=…"`: буквы «ca=» встречаются и в обычных скриптах страницы.
+            let assigned = code[cookie.upperBound...].drop { $0.isWhitespace || $0 == "=" || $0 == "\"" || $0 == "'" }
+            guard assigned.hasPrefix("ca=") else { continue }
+            let value = assigned.dropFirst(3).prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }
             if !value.isEmpty { return String(value) }
         }
         return nil

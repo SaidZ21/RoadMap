@@ -62,6 +62,13 @@ final class BKRSPageTests: XCTestCase {
         XCTAssertNil(BKRSPage.challengeToken(in: "<script>document.cookie = 'theme=1';</script>"))
     }
 
+    /// Настоящая страница со своими cookie не должна приниматься за заглушку.
+    func testArticleWithScriptsIsNotChallenge() throws {
+        let html = "<script>document.cookie = 'theme=1'; var u = '/x?ca=12';</script><div id='ch'>茶</div><div class='ru'>чай</div>"
+        XCTAssertNil(BKRSPage.challengeToken(in: html))
+        guard case .found = try parse(html, "茶") else { return XCTFail("статья не найдена") }
+    }
+
     func testNumbering() {
         for (line, expected) in [("1) дом", "дом"), ("12. дом", "дом"), ("а) дом", "дом"), ("IV дом", "дом"), ("II. дом", "дом"),
                                  ("1)дом", "дом"), ("дом 1)", "дом 1)"), ("и т. д.", "и т. д."), ("10 дней", "10 дней")] {

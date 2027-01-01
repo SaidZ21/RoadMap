@@ -391,7 +391,8 @@ struct WordFolderDetailView: View {
                     IconBadge(symbol: folder?.symbol ?? "folder", color: Palette.color(folder?.colorKey ?? "red"), size: 48)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(folder?.name ?? "").font(.title2.weight(.bold))
-                        Text("\(decks.count) наборов · \(decks.reduce(0) { $0 + $1.total }) слов")
+                        Text(Plural.ru(decks.count, "набор", "набора", "наборов") + " · "
+                             + Plural.ru(decks.reduce(0) { $0 + $1.total }, "слово", "слова", "слов"))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }

@@ -53,14 +53,15 @@ enum BKRSService {
     enum SearchError: LocalizedError {
         case badQuery
         case network(Error)
-        case botCheckFailed
+        /// Сайт прислал заглушку вместо статьи и просит поставить cookie с этим значением.
+        case challenge(String)
         case unrecognizedPage
 
         var errorDescription: String? {
             switch self {
             case .badQuery: "Пустой запрос."
             case .network(let error): "Нет связи с bkrs.info: \(error.localizedDescription)"
-            case .botCheckFailed: "bkrs.info требует проверку в браузере. Откройте сайт в Safari и повторите попытку."
+            case .challenge: "bkrs.info требует проверку в браузере. Откройте сайт в Safari и повторите попытку."
             case .unrecognizedPage: "Не удалось разобрать ответ bkrs.info. Структура сайта могла измениться — откройте слово в браузере."
             }
         }
@@ -97,16 +98,14 @@ enum BKRSService {
     }
 
     private static func request(_ trimmed: String, url: URL) async throws -> SearchResult {
-        var html = try await load(url)
-
-        // Анти-бот заглушка: сохранить cookie и повторить, как это делает сама страница.
-        if let token = BKRSPage.challengeToken(in: html) {
+        let result: SearchResult
+        do {
+            result = try BKRSPage.parse(try await load(url), query: trimmed, url: url)
+        } catch SearchError.challenge(let token) {
+            // Анти-бот заглушка: сохранить cookie и повторить, как это делает сама страница.
             setChallengeCookie(token)
-            html = try await load(url)
-            if BKRSPage.challengeToken(in: html) != nil { throw SearchError.botCheckFailed }
+            result = try BKRSPage.parse(try await load(url), query: trimmed, url: url)
         }
-
-        let result = try BKRSPage.parse(html, query: trimmed, url: url)
         BKRSCache.store(result, for: trimmed)
         return result
     }

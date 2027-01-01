@@ -48,7 +48,7 @@ struct TextsView: View {
         .toolbar {
             Button(action: add) { Image(systemName: "plus") }.accessibilityLabel("Добавить текст")
         }
-        .navigationDestination(item: $created) { TextReaderView(text: $0, language: language, startEditing: true) }
+        .navigationDestination(item: $created) { TextReaderView(text: $0, language: language) }
         .onAppear {
             // Для скриншотов CI: `-wordsScreen text` сразу открывает первый текст.
             if UserDefaults.standard.string(forKey: "wordsScreen") == "text", created == nil { created = texts.first }
@@ -123,7 +123,6 @@ enum ReadingAid: String, CaseIterable, Identifiable {
 struct TextReaderView: View {
     @Bindable var text: StudyText
     let language: StudyLanguage
-    var startEditing = false
     @Environment(\.modelContext) private var context
     @Query private var cards: [WordCard]
     @AppStorage("textPinyin") private var aid = ReadingAid.all
@@ -168,7 +167,7 @@ struct TextReaderView: View {
             Text(errorText ?? "")
         }
         .task(id: isEditing) { await annotate() }
-        .onAppear { if startEditing || text.body.isEmpty { isEditing = true } }
+        .onAppear { if text.body.isEmpty { isEditing = true } }
         .onDisappear {
             if !text.isDeleted, text.title.isEmpty, text.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 WordFolderStore.shared.move(text: text.uid, to: nil)

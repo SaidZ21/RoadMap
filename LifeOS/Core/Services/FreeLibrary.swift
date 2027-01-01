@@ -261,11 +261,8 @@ enum FreeLibrary {
 
         let book = try await Bookshelf.add(file: file, title: hit.title, author: hit.author.isEmpty ? nil : hit.author, to: context)
         // Выгрузка Викитеки несёт около 4 МБ шрифтов; читалка использует свой шрифт, поэтому они удаляются.
-        if let files = FileManager.default.enumerator(at: book.directory, includingPropertiesForKeys: nil) {
-            for case let item as URL in files where ["ttf", "otf", "woff", "woff2"].contains(item.pathExtension.lowercased()) {
-                FileStore.remove(item)
-            }
-        }
+        let files = FileManager.default.enumerator(at: book.directory, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        for file in files where ["ttf", "otf", "woff", "woff2"].contains(file.pathExtension.lowercased()) { FileStore.remove(file) }
         book.author = WikisourceTitles.cleanAuthor(book.author)
         context.saveOrReport()
     }
