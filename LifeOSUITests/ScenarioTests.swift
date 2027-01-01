@@ -422,7 +422,7 @@ final class ScenarioTests: XCTestCase {
         expect("100%")
         tap("Действия с целью")
         tap("Удалить цель")
-        sleep(1)
+        confirm("Удалить")
         XCTAssertEqual(app.state, .runningForeground, "падение при удалении цели")
         expectNo("Новая цель")
     }
@@ -454,5 +454,276 @@ final class ScenarioTests: XCTestCase {
         expect("Слов пока нет")
         app.tabBars.buttons["Сегодня"].tap()
         expect("С чего начать")
+    }
+
+    // MARK: Меню и редакторы
+
+    /// Переключатель в форме: срабатывает только сам ползунок, а не вся строка.
+    private func toggle(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = element(label, in: app.switches)
+        for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+        guard row.exists else { return XCTFail("нет переключателя «\(label)»", file: file, line: line) }
+        let before = row.value as? String
+        AppDriver.tap(app, CGPoint(x: row.frame.maxX - 32, y: row.frame.midY))
+        usleep(700_000)
+        XCTAssertNotEqual(before, element(label, in: app.switches).value as? String, "«\(label)» не переключился", file: file, line: line)
+    }
+
+    private func hold(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let item = element(label, in: app.buttons)
+        for _ in 0..<5 where !(item.exists && item.isHittable) { app.swipeUp(velocity: .slow) }
+        guard item.exists else { return XCTFail("нет «\(label)»", file: file, line: line) }
+        item.press(forDuration: 1.2)
+        sleep(1)
+    }
+
+    private func allowSystemAlert() {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 2) { alert.buttons.element(boundBy: alert.buttons.count - 1).tap() }
+    }
+
+    func testTextMenu() {
+        start(tab: 2, ["-wordsScreen", "texts"])
+        tap("我的朋友")
+        for item in ["Крупнее", "Мельче", "Прочитать вслух", "Не показывать"] { tap("Вид и действия"); tap(item) }
+        expectNo("péngyou")
+        tap("Вид и действия"); tap("Над всеми словами")
+        tap("Вид и действия"); tap("Папка"); tap("HSK 1")
+        back()
+        expect("HSK 1", "текст не переехал в папку")
+        expectNo("Без папки")
+    }
+
+    func testCardSettings() {
+        start(tab: 2, ["-wordsScreen", "deck"])
+        tap("Карточки")
+        tap("Знаю")
+        for item in ["Перемешать", "Сначала перевод", "Пиньинь на лицевой стороне", "Озвучивать автоматически", "Начать заново"] {
+            tap("Настройки карточек"); tap(item)
+        }
+        expect("1 / 3", "«Начать заново» не вернуло к первой карточке")
+    }
+
+    func testLearnWithMistakes() {
+        start(tab: 2, ["-wordsScreen", "learn"])
+        var overridden = false, gaveUp = false
+        for _ in 0..<25 {
+            if app.staticTexts["Все слова выучены!"].exists { break }
+            if app.buttons["Следующий раунд"].exists { tap("Следующий раунд"); continue }
+            guard let card = prompt() else { XCTFail("непонятный вопрос"); return }
+            if app.buttons["Ответить"].exists {
+                if !overridden {
+                    type("zzz", into: "Пиньинь")
+                    tap("Ответить")
+                    expect("Пока не запомнили")
+                    tap("Я ответил верно")
+                    overridden = true
+                } else if !gaveUp {
+                    tap("Не знаю")
+                    expect("Пока не запомнили")
+                    tap("Продолжить")
+                    gaveUp = true
+                } else {
+                    type(card.reading, into: "Пиньинь")
+                    tap("Ответить")
+                }
+            } else {
+                app.buttons[card.translation].firstMatch.tap()
+            }
+            sleep(2)
+        }
+        expect("Все слова выучены!")
+        XCTAssertTrue(overridden && gaveUp)
+        tap("Пройти ещё раз")
+        expect("Раунд 1")
+    }
+
+    func testQuizTypes() {
+        start(tab: 2, ["-wordsScreen", "test"])
+        tap("Проверить ответы")
+        tap("Новый тест")
+        toggle("Верно / неверно")
+        toggle("Выбор из вариантов")
+        tap("Начать тест")
+        XCTAssertEqual(app.textFields.count, 3, "остались не только письменные вопросы")
+        app.textFields.firstMatch.tap()
+        app.textFields.firstMatch.typeText("cha")
+        expect("Отвечено 1")
+    }
+
+    func testMoveWordsToFolder() {
+        start(tab: 2)
+        tap("Все слова")
+        tap("Выбрать")
+        tap("朋友")
+        tap("В папку / набор")
+        tap("Папка")
+        tap("HSK 1")
+        tap("Перенести")
+        expect("Слова · 12")
+        back()
+        expect("2 наб. · 9 сл.", "слово не переехало в папку")
+    }
+
+    func testDeckMenu() {
+        start(tab: 2, ["-wordsScreen", "deck"])
+        tap("Действия с набором"); tap("Начать учить заново")
+        confirm("Начать заново")
+        expect("Ступень 0 из 6")
+        expectNo("Ступень 6 из 6")
+        tap("Действия с набором"); tap("Папка"); tap("Для книг")
+        back()
+        expect("2 наб. · 7 сл.", "набор не переехал в другую папку")
+    }
+
+    func testFolderLanguageAndToneNumbers() {
+        start(tab: 2)
+        tap("Добавить"); tap("Одно слово")
+        type("好", into: "汉字")
+        type("hao3", into: "Пиньинь")
+        tap("Цифры → тоны")
+        expect("hǎo")
+        type("хорошо", into: "Перевод")
+        tap("Готово")
+        tap("Папка")
+        type("Reise", into: "Название")
+        tap("Язык"); tap("Немецкий")
+        tap("Готово")
+        expect("Reise")
+        back()
+        tap("Немецкий")
+        expect("Reise, 0 наб.", "немецкой папки нет в немецком разделе")
+    }
+
+    func testRemoveFromFavorites() {
+        start(tab: 3)
+        hold("Маленький шаг")
+        tap("Убрать из избранного")
+        expectNo("Маленький шаг")
+        hold("Привычка — это")
+        tap("Копировать")
+        expect("Привычка — это")
+    }
+
+    func testNoteLinks() {
+        start(tab: 4, ["-startScreen", "notes"])
+        tap("Идея: трекер")
+        tap("Действия с заметкой"); tap("Закрепить")
+        tap("Действия с заметкой")
+        expect("Открепить")
+        tap("Открепить")
+        tap("Связать с…")
+        tap("Китайский язык")
+        expect("Китайский язык", "связь не появилась")
+        element("Китайский язык", in: app.buttons).swipeLeft()
+        tap("Отвязать")
+        expectNo("Китайский язык")
+    }
+
+    func testStageMenu() {
+        start(tab: 4, ["-startScreen", "plans"])
+        tap("Прогресс, 50, Прочитать 12")
+        func menu(_ item: String) { tap("Действия с этапом"); tap(item) }
+        for item in ["Поставить на паузу", "Вернуть в работу", "Завершить этап", "Ниже", "Выше"] { menu(item) }
+        menu("Изменить")
+        expect("Критерий завершения")
+        tap("Готово")
+        menu("Удалить")
+        expect("Удалить этап вместе с задачами?")
+        confirm("Удалить")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testTaskEditor() {
+        start(tab: 4, ["-startScreen", "plans"])
+        tap("Задачи без цели")
+        tap("Купить новые кроссовки")
+        toggle("Указать время")
+        expect("Длительность:")
+        toggle("Напомнить")
+        tap("Приоритет"); tap("Высокий")
+        toggle("На паузе")
+        type("Выбрать размер\n", into: "Новая подзадача")
+        expect("Выбрать размер")
+        tap("Готово")
+        allowSystemAlert()
+        tap("Купить новые кроссовки")
+        tap("Удалить задачу")
+        expectNo("Купить новые кроссовки")
+    }
+
+    func testReaderSettingsAndPace() {
+        start(tab: 1, ["-startBook", "epub"])
+        sleep(4)
+        if app.buttons["Скрыть подсказку"].exists { tap("Скрыть подсказку") }
+        tap("Цвет фона и размер шрифта")
+        for theme in ["Сепия", "Ночь", "Авто"] { tap("Фон: " + theme) }
+        tap("Крупнее"); expect("110%")
+        tap("Мельче"); expect("100%")
+        tap("Лента"); expect("Глава прокручивается")
+        tap("Страницы"); expect("Как в бумажной книге")
+        tap("Готово")
+        tap("Запуск")
+        tap("Скорость 2×")
+        tap("Пауза")
+        expect("Пауза ·")
+        tap("Цвет и темп"); tap("300 слов/мин")
+        expect("600 слов/мин", "темп не изменился")
+        tap("Остановить")
+        expect("Отсюда", "место остановки не запомнилось")
+        tap("Отсюда"); tap("Остановить")
+        tap("Следующая глава"); sleep(2)
+        tap("Предыдущая глава"); sleep(2)
+        expect("Глава 1")
+    }
+
+    func testHighlightFromSelection() {
+        for (format, close) in [("epub", true), ("pdf", false)] {
+            start(tab: 1, ["-startBook", format, "-demoSelect", "YES"])
+            XCTAssertTrue(app.buttons["Сохранить в избранное"].waitForExistence(timeout: 15), "нет панели выделения: \(format)")
+            tap("Выделить цветом green")
+            tap("Оглавление, закладки и выделения")
+            tap("Выделения")
+            XCTAssertFalse(app.staticTexts["Выделений пока нет"].exists, format)
+            tap("Готово")
+            if close { tap("Закрыть книгу") }
+        }
+        tap("Поиск по книге")
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("шаг\n")
+        let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", ", Страница ")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 8), "поиск по PDF ничего не нашёл")
+        hit.tap()
+        expect("Страница ")
+    }
+
+    func testTopBooksAndBookStatus() {
+        start(tab: 1)
+        tap("Топ книг мира")
+        tap("Русская классика")
+        XCTAssertTrue(element("Русская классика", in: app.buttons).isSelected, "раздел не выбрался")
+        tap("Где взять")
+        expect("У меня есть файл")
+        tap("Скопировать название")
+        back()
+        tap("Обложка: Тихий час")
+        tap("Статус"); tap("Прочитана")
+        tap("Новая заметка к книге")
+        tap("Закрыть")
+        expect("Заметки: Тихий час", "заметка не привязалась к книге")
+    }
+
+    func testSettingsPersist() {
+        start(tab: 4, ["-startScreen", "settings"])
+        tap("Тема"); tap("Тёмная")
+        let stepper = app.steppers.firstMatch
+        AppDriver.tap(app, CGPoint(x: stepper.frame.maxX - 20, y: stepper.frame.midY))
+        expect("Цель: 25 мин")
+        toggle("Напоминания")
+        allowSystemAlert()
+        reopen(tab: 4)
+        tap("Настройки")
+        expect("Тёмная", "тема не сохранилась")
+        expect("Цель: 25 мин", "цель не сохранилась")
     }
 }

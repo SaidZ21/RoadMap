@@ -134,6 +134,7 @@ struct DeckDetailView: View {
     @State private var newName = ""
     @State private var mergeTarget: String?
     @State private var confirmDelete = false
+    @State private var confirmRestart = false
     @State private var demoHandled = false
     private var folders: WordFolderStore { WordFolderStore.shared }
 
@@ -207,6 +208,15 @@ struct DeckDetailView: View {
                 folders.move(deck: name, to: nil)
                 context.saveOrReport()
                 dismiss()
+            }
+        }
+        .confirmationDialog("Сбросить выученное во всём наборе (\(cards.count))?", isPresented: $confirmRestart, titleVisibility: .visible) {
+            Button("Начать заново", role: .destructive) {
+                for card in cards {
+                    card.box = 0
+                    card.dueAt = Date()
+                }
+                context.saveOrReport()
             }
         }
         .onAppear {
@@ -312,13 +322,7 @@ struct DeckDetailView: View {
             ShareLink(item: cards.map { "\($0.hanzi)\t\($0.pinyin)\t\($0.translation)" }.joined(separator: "\n")) {
                 Label("Поделиться как текст", systemImage: "square.and.arrow.up")
             }
-            Button("Начать учить заново", systemImage: "arrow.counterclockwise") {
-                for card in cards {
-                    card.box = 0
-                    card.dueAt = Date()
-                }
-                context.saveOrReport()
-            }
+            Button("Начать учить заново", systemImage: "arrow.counterclockwise") { confirmRestart = true }
             Button("Удалить набор", systemImage: "trash", role: .destructive) { confirmDelete = true }
         } label: {
             Image(systemName: "ellipsis.circle")

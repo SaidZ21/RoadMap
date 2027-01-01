@@ -314,6 +314,7 @@ struct Chip: View {
         .foregroundStyle(isSelected ? Color.white : Color.primary)
         .background(isSelected ? AnyShapeStyle(color) : AnyShapeStyle(Color.card), in: Capsule())
         .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Color.cardStroke, lineWidth: 1) }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

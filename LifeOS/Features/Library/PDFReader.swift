@@ -805,7 +805,7 @@ struct PDFSearchSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
             }
             .task(id: query) {
-                guard query.count >= 2 else { hits = []; return }
+                guard query.count >= 2 else { hits = []; isSearching = false; return }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
                 isSearching = true
