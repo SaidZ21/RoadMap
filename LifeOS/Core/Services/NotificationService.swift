@@ -2,11 +2,9 @@ import Foundation
 import SwiftData
 import UserNotifications
 
-/// Локальные напоминания. Все запросы пересоздаются целиком: на ближайшие дни для событий и задач,
-/// повторяющимися триггерами для привычек. Так не превышается системный лимит в 64 уведомления.
+/// Локальные напоминания. Все запросы пересоздаются целиком: по одному на задачу с напоминанием. Так не превышается системный лимит в 64 уведомления.
 @MainActor
 enum NotificationService {
-    private static let horizonDays = 10
     private static let limit = 60
 
     static func requestAuthorization() async -> Bool {
@@ -48,23 +46,7 @@ enum NotificationService {
     private static func plan(_ context: ModelContext) -> [Planned] {
         let cal = Calendar.current
         let now = Date()
-        let repeating: [Planned] = []
         var oneOff: [Planned] = []
-
-        let events = DataService.all(Event.self, context).filter { $0.reminderMinutes >= 0 }
-        for offset in 0..<horizonDays {
-            let day = now.startOfDay.adding(days: offset)
-            for event in events {
-                guard let occurrence = Agenda.occurrence(of: event, on: day, calendar: cal) else { continue }
-                let base = event.isAllDay ? day.settingTime(from: cal.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day) : occurrence.start
-                let fire = base.addingTimeInterval(TimeInterval(-event.reminderMinutes * 60))
-                guard fire > now else { continue }
-                let body = event.isAllDay ? "Сегодня" : occurrence.start.formatted(date: .omitted, time: .shortened)
-                oneOff.append(Planned(id: "event-\(occurrence.id)", title: event.title, body: body,
-                                      components: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire),
-                                      repeats: false, sortDate: fire))
-            }
-        }
 
         for task in DataService.all(TaskItem.self, context) where task.reminder && !task.isDone && !task.isPaused {
             guard let date = task.scheduledAt else { continue }
@@ -77,7 +59,7 @@ enum NotificationService {
         }
 
         oneOff.sort { $0.sortDate < $1.sortDate }
-        return Array((repeating + oneOff).prefix(limit))
+        return Array(oneOff.prefix(limit))
     }
 }
 

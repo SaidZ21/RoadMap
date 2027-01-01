@@ -1821,7 +1821,6 @@ struct EPUBReaderView: View {
     @State private var log = ReadingLog()
     @State private var honestProgress = 0.0
     @State private var controller = EPUBReaderController()
-    @State private var tracker = ReadingUnitTracker()
     @State private var showPanel = false
     @State private var editing: Highlight?
     @AppStorage("paceSpeed") private var paceSpeed = 1.0
@@ -1953,7 +1952,6 @@ struct EPUBReaderView: View {
         } else {
             VStack(spacing: 0) {
                 if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
-                ReadingUnitBar(tracker: tracker)
                 chapterBar
             }
         }
@@ -1999,14 +1997,12 @@ struct EPUBReaderView: View {
 
     private func chapterChanged() {
         savePosition()
-        syncUnit()
     }
 
     private func close() {
         controller.paceStop()
         UIApplication.shared.isIdleTimerDisabled = false
         savePosition(force: true)
-        tracker.close()
         controller.teardown()
     }
 
@@ -2065,7 +2061,6 @@ struct EPUBReaderView: View {
         }
         log = ReadingLog.load(book.directory)
         honestProgress = log.progress(manifest)
-        tracker.configure(book: book, units: ReadingUnits.epub(manifest, chapters: book.format != .pdf), sizes: manifest.sizes)
         controller.readProvider = { index in log.chapter(index).read }
         controller.onRead = { spine, indexes, read, total, seconds in
             record(spine: spine, indexes: indexes, read: read, total: total, seconds: seconds)
@@ -2103,7 +2098,7 @@ struct EPUBReaderView: View {
     /// Позиция пишется в базу не на каждое событие прокрутки, а при заметном сдвиге и при закрытии книги:
     /// иначе экраны под ридером перерисовываются несколько раз в секунду.
     private func savePosition(force: Bool = false) {
-        guard !controller.isLoading else { return }
+        guard !controller.isLoading, ReaderPosition.shouldSave(target) else { return }
         let moved = book.spineIndex != controller.spineIndex
             || abs(book.spineScroll - controller.fraction) >= 0.03
             || (controller.fraction >= 0.999 && book.spineScroll < 0.999)
@@ -2113,15 +2108,8 @@ struct EPUBReaderView: View {
     }
 
     /// Отчёт читалки: какие абзацы главы засчитаны как прочитанные и сколько секунд шло активное чтение.
-    /// Единица чтения (глава или раздел), в которой сейчас читатель: её прогресс — честно прочитанная доля.
-    private func syncUnit() {
-        tracker.moveEPUB(spineIndex: controller.spineIndex) { log.chapter($0).fraction }
-    }
-
     private func record(spine: Int, indexes: [Int], read: Int, total: Int, seconds: Int) {
-        defer { syncUnit() }
-        ReadingTracker.isTracking = true
-        ReadingTracker.activeSeconds += seconds
+        ReadingTracker.add(seconds)
         var chapter = log.chapter(spine)
         guard total > 0, indexes.count != chapter.read.count || chapter.totalWords != total else { return }
         chapter.read = indexes
@@ -2153,7 +2141,7 @@ struct EPUBReaderView: View {
             bookmark.scroll = controller.fraction
             context.insert(bookmark)
         }
-        try? context.save()
+        context.saveOrReport()
         Haptics.tap()
     }
 
@@ -2170,7 +2158,7 @@ struct EPUBReaderView: View {
         context.insert(highlight)
         controller.apply(highlight)
         controller.clearSelection()
-        try? context.save()
+        context.saveOrReport()
         hintSeen = true
         if favorite {
             Haptics.success()

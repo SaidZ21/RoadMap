@@ -140,7 +140,7 @@ struct WordsImportView: View {
                 TextField("Свой разделитель слов", text: $options.customCard)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            Toggle("2-й столбец — пиньинь", isOn: Binding(
+            Toggle("2-й столбец — пиньинь или транскрипция", isOn: Binding(
                 get: { options.transcription },
                 set: { manualSeparators = true; options.transcription = $0 }
             ))
@@ -332,7 +332,7 @@ struct WordsImportView: View {
         if let folder {
             for deck in touched where store.folder(of: deck) == nil { store.move(deck: deck, to: folder) }
         }
-        try? context.save()
+        context.saveOrReport()
         Haptics.success()
         dismiss()
     }

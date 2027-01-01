@@ -97,7 +97,7 @@ struct FolderTile: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Text("\(folder.decks.count) наб. · \(wordCount) сл.").font(.caption).foregroundStyle(.secondary)
+            Text("\(folder.decks.count) наб. · \(wordCount) сл." + (folder.textIDs.isEmpty ? "" : " · \(folder.textIDs.count) т.")).font(.caption).foregroundStyle(.secondary)
         }
         .frame(width: 122, height: 112, alignment: .topLeading)
         .card(padding: 14, radius: 20)
@@ -132,6 +132,7 @@ struct DeckDetailView: View {
     @State private var activity: DeckActivity?
     @State private var renaming = false
     @State private var newName = ""
+    @State private var mergeTarget: String?
     @State private var confirmDelete = false
     @State private var demoHandled = false
     private var folders: WordFolderStore { WordFolderStore.shared }
@@ -189,13 +190,19 @@ struct DeckDetailView: View {
         .alert("Название набора", isPresented: $renaming) {
             TextField("Название", text: $newName)
             Button("Отмена", role: .cancel) {}
-            Button("Сохранить") { rename() }
+            Button("Сохранить", action: requestRename)
+        }
+        .confirmationDialog("Набор «\(mergeTarget ?? "")» уже есть. Объединить с ним?", isPresented: Binding(
+            get: { mergeTarget != nil }, set: { if !$0 { mergeTarget = nil } }), titleVisibility: .visible) {
+            Button("Объединить") { if let mergeTarget { rename(to: mergeTarget) } }
+        } message: {
+            Text("Слова обоих наборов окажутся вместе, разделить их обратно автоматически нельзя.")
         }
         .confirmationDialog("Удалить набор «\(title)» и все его слова (\(cards.count))?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
                 for card in cards { context.delete(card) }
                 folders.move(deck: name, to: nil)
-                try? context.save()
+                context.saveOrReport()
                 dismiss()
             }
         }
@@ -261,7 +268,7 @@ struct DeckDetailView: View {
             }
             HStack(spacing: 10) {
                 small("Выбор", "square.grid.2x2") { training = .choice }
-                small("Пиньинь", "keyboard") { training = .typing }
+                small(TrainingMode.typing.title(WordFolderStore.shared.language(deck: name, sample: cards.first?.hanzi ?? "")), "keyboard") { training = .typing }
                 small("Списком", "text.badge.plus") { importing = true }
                 small("Слово", "plus") { addWord() }
             }
@@ -320,12 +327,16 @@ struct DeckDetailView: View {
         editing = card
     }
 
-    private func rename() {
+    private func requestRename() {
         let value = newName.trimmingCharacters(in: .whitespaces)
         guard !value.isEmpty, value != name else { return }
+        if allCards.contains(where: { $0.deck == value }) { mergeTarget = value } else { rename(to: value) }
+    }
+
+    private func rename(to value: String) {
         for card in cards { card.deck = value }
         folders.rename(deck: name, to: value)
-        try? context.save()
+        context.saveOrReport()
         name = value
     }
 }
@@ -362,6 +373,10 @@ struct WordFolderDetailView: View {
         guard let folder = store.folder(id: folderID) else { return [] }
         return cards.filter { !$0.isBlank && folder.decks.contains($0.deck) }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var language: StudyLanguage {
+        store.folder(id: folderID).map { store.language(of: $0, cards: cards) } ?? .chinese
     }
 
     private var allDeckNames: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
@@ -414,7 +429,7 @@ struct WordFolderDetailView: View {
 
             Section {
                 if decks.isEmpty {
-                    Text("В папке пока нет наборов.").foregroundStyle(.secondary)
+                    Text("В папке пока нет модулей.").foregroundStyle(.secondary)
                 }
                 ForEach(decks) { deck in
                     Button { openDeck = deck.name } label: { DeckRow(deck: deck) }
@@ -427,6 +442,19 @@ struct WordFolderDetailView: View {
                 }
             } header: {
                 Text("Наборы")
+            }
+
+            Section {
+                NavigationLink {
+                    TextsView(language: language, folderID: folderID)
+                } label: {
+                    HStack {
+                        Label("Тексты", systemImage: "doc.text")
+                        Spacer()
+                        Text("\(folder?.textIDs.count ?? 0)").foregroundStyle(.secondary)
+                    }
+                }
+                .cardRow()
             }
 
             wordsSection
@@ -446,10 +474,10 @@ struct WordFolderDetailView: View {
         .navigationDestination(item: $openDeck) { DeckDetailView(deckName: $0) }
         .sheet(item: $newCard) { card in
             NavigationStack {
-                CardEditorView(card: card, decks: DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty }, initialFolder: folderID)
+                CardEditorView(card: card, decks: DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty }, initialFolder: folderID, newCardLanguage: language)
             }
         }
-        .sheet(isPresented: $editing) { WordFolderEditor(folder: folder) }
+        .sheet(isPresented: $editing) { WordFolderEditor(folder: folder, language: language) }
         .sheet(isPresented: $importing) { WordsImportView(folderID: folderID) }
         .confirmationDialog("Удалить папку?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить папку", role: .destructive) {
@@ -477,7 +505,7 @@ extension WordFolderDetailView {
                     .swipeActions {
                         Button("Удалить", role: .destructive) {
                             context.delete(card)
-                            try? context.save()
+                            context.saveOrReport()
                         }
                         Button("Перенести", systemImage: "folder") { moving = SwipeSession(cards: [card]) }
                             .tint(Brand.accent)
@@ -532,11 +560,14 @@ private struct FolderWordSheets: ViewModifier {
 
 struct WordFolderEditor: View {
     let folder: WordFolder?
+    /// Язык новой папки: раздел, из которого её создают.
+    var language: StudyLanguage?
     var onCreate: ((WordFolder) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var colorKey = "red"
     @State private var symbol = "folder"
+    @State private var chosenLanguage = StudyLanguage.chinese
 
     private static let symbols = ["folder", "character.book.closed", "graduationcap", "book", "globe", "airplane",
                                   "fork.knife", "house", "briefcase", "heart", "brain.head.profile", "star"]
@@ -545,6 +576,13 @@ struct WordFolderEditor: View {
         NavigationStack {
             Form {
                 Section { TextField("Название, например «HSK 1»", text: $name) }
+                Section {
+                    Picker("Язык", selection: $chosenLanguage) {
+                        ForEach(StudyLanguage.allCases) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text("От языка зависят озвучка, словарь и раздел, в котором видна папка.")
+                }
                 Section("Цвет") { ColorPickerRow(selection: $colorKey) }
                 Section("Значок") { SymbolPickerRow(selection: $symbol, symbols: Self.symbols, color: Palette.color(colorKey)) }
             }
@@ -560,7 +598,11 @@ struct WordFolderEditor: View {
                 }
             }
             .onAppear {
-                guard let folder else { return }
+                guard let folder else {
+                    chosenLanguage = language ?? .chinese
+                    return
+                }
+                chosenLanguage = language ?? folder.language ?? .chinese
                 name = folder.name
                 colorKey = folder.colorKey
                 symbol = folder.symbol
@@ -574,6 +616,7 @@ struct WordFolderEditor: View {
         value.name = name.trimmingCharacters(in: .whitespaces)
         value.colorKey = colorKey
         value.symbol = symbol
+        value.language = chosenLanguage
         WordFolderStore.shared.upsert(value)
         dismiss()
         if folder == nil { onCreate?(value) }

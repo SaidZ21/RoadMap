@@ -102,38 +102,6 @@ struct RoadmapView: View {
     }
 }
 
-struct AreaHeader: View {
-    let area: Area
-    let onEdit: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            NavigationLink {
-                AreaDetailView(area: area)
-            } label: {
-                HStack(spacing: 10) {
-                    IconBadge(symbol: area.symbol, color: Palette.color(area.colorKey), size: 30)
-                    Text(area.name.isEmpty ? "Без названия" : area.name)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                }
-            }
-            Spacer()
-            if !area.goalList.isEmpty {
-                Text("\(Int((area.progress * 100).rounded()))%")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Palette.color(area.colorKey))
-            }
-            Button(action: onEdit) {
-                Image(systemName: "ellipsis.circle").font(.body)
-            }
-            .accessibilityLabel("Изменить направление")
-        }
-        .textCase(nil)
-        .padding(.bottom, 4)
-    }
-}
-
 struct GoalRow: View {
     let goal: Goal
 

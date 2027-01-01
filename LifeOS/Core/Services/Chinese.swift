@@ -1,8 +1,7 @@
 import Foundation
 import AVFoundation
-import NaturalLanguage
 
-/// Помощники для китайского: пиньинь, разбиение текста на слова, озвучка.
+/// Помощники для китайского: пиньинь и озвучка.
 enum Chinese {
     private static let tones: [Character: [Character]] = [
         "a": ["ā", "á", "ǎ", "à"], "e": ["ē", "é", "ě", "è"], "i": ["ī", "í", "ǐ", "ì"],
@@ -50,8 +49,11 @@ enum Chinese {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    static func containsHanzi(_ text: String) -> Bool {
-        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }
+    static func containsHanzi(_ text: String) -> Bool { text.contains(where: isHanzi) }
+
+    static func isHanzi(_ character: Character) -> Bool {
+        guard let value = character.unicodeScalars.first?.value else { return false }
+        return (0x3400...0x4DBF).contains(value) || (0x4E00...0x9FFF).contains(value)
     }
 
     /// Пиньинь без знаков тонов и пробелов — для сравнения введённого ответа.
@@ -60,47 +62,20 @@ enum Chinese {
             .filter { $0.isLetter }
             .replacingOccurrences(of: "ü", with: "u").replacingOccurrences(of: "v", with: "u")
     }
-
-    struct Token: Identifiable {
-        let id: Int
-        let text: String
-        let isWord: Bool
-    }
-
-    /// Разбивает китайский текст на слова; пунктуация и пробелы остаются отдельными кусками.
-    static func tokens(_ text: String) -> [Token] {
-        let tokenizer = NLTokenizer(unit: .word)
-        tokenizer.string = text
-        tokenizer.setLanguage(.simplifiedChinese)
-        var result: [Token] = []
-        var cursor = text.startIndex
-        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-            if cursor < range.lowerBound {
-                result.append(Token(id: result.count, text: String(text[cursor..<range.lowerBound]), isWord: false))
-            }
-            let word = String(text[range])
-            result.append(Token(id: result.count, text: word, isWord: containsHanzi(word)))
-            cursor = range.upperBound
-            return true
-        }
-        if cursor < text.endIndex {
-            result.append(Token(id: result.count, text: String(text[cursor...]), isWord: false))
-        }
-        return result
-    }
 }
 
-/// Озвучка системным китайским голосом.
+/// Озвучка системным голосом нужного языка.
 @MainActor
 final class Speaker {
     static let shared = Speaker()
     private let synthesizer = AVSpeechSynthesizer()
 
-    func speak(_ text: String) {
+    /// Без языка он определяется по письменности.
+    func speak(_ text: String, _ language: StudyLanguage? = nil) {
         guard !text.isEmpty else { return }
         synthesizer.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.voice = AVSpeechSynthesisVoice(language: (language ?? .detect(text)).voice)
         utterance.rate = 0.42
         synthesizer.speak(utterance)
     }

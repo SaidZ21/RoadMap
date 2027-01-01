@@ -49,8 +49,6 @@ enum Palette {
 enum Symbols {
     static let areas = ["square.stack.3d.up", "book", "figure.run", "brain.head.profile", "briefcase", "banknote", "heart",
                         "globe", "graduationcap", "paintpalette", "music.note", "leaf", "house", "person.2", "sparkles", "hammer"]
-    static let habits = ["checkmark", "book", "figure.run", "drop", "bed.double", "leaf", "brain.head.profile", "pencil",
-                         "dumbbell", "fork.knife", "sun.max", "moon", "heart", "pills", "character.book.closed", "figure.mind.and.body"]
 }
 
 enum Haptics {

@@ -154,10 +154,6 @@ extension TaskItem {
     var contextTitle: String {
         [goal?.area?.name, goal?.title, stage?.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
-    var scheduledEnd: Date? {
-        guard let scheduledAt, hasTime else { return nil }
-        return scheduledAt.addingTimeInterval(TimeInterval(max(durationMinutes, 5) * 60))
-    }
 
     func setDone(_ done: Bool) {
         isDone = done

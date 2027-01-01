@@ -9,13 +9,15 @@ enum AnswerCheck {
     enum Result { case correct, almost, wrong }
 
     static func isChinese(_ card: WordCard) -> Bool { Chinese.containsHanzi(card.hanzi) }
+    /// Спрашивается чтение (пиньинь), а не само слово.
+    static func asksReading(_ card: WordCard) -> Bool { isChinese(card) && !card.pinyin.isEmpty }
 
     static func expected(_ card: WordCard) -> String {
-        isChinese(card) && !card.pinyin.isEmpty ? card.pinyin : card.hanzi
+        asksReading(card) ? card.pinyin : card.hanzi
     }
 
     static func placeholder(_ card: WordCard) -> String {
-        isChinese(card) && !card.pinyin.isEmpty ? "Пиньинь, тоны можно не ставить" : "Слово"
+        asksReading(card) ? "Пиньинь, тоны можно не ставить" : "Слово"
     }
 
     static func check(_ input: String, _ card: WordCard) -> Result {
@@ -56,7 +58,7 @@ enum AnswerCheck {
 
     static func record(_ card: WordCard, correct: Bool) {
         card.answer(correct: correct)
-        Game.addReview()
+        ReviewLog.add()
     }
 }
 
@@ -65,15 +67,16 @@ struct PromptCard: View {
     let title: String
     let text: String
     var subtitle: String?
-    var speak: String?
+    /// Слово, которое можно озвучить; nil — кнопки нет.
+    var card: WordCard?
 
     var body: some View {
         VStack(spacing: 10) {
             HStack {
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
                 Spacer()
-                if let speak {
-                    Button { Speaker.shared.speak(speak) } label: { Image(systemName: "speaker.wave.2.fill") }
+                if let card {
+                    Button { Speaker.shared.speak(card.hanzi, card.language) } label: { Image(systemName: "speaker.wave.2.fill") }
                         .foregroundStyle(Brand.accent)
                         .accessibilityLabel("Произнести")
                 }
@@ -221,7 +224,7 @@ struct LearnView: View {
                     PromptCard(title: "Напишите", text: card.translation)
                     writtenAnswer(card)
                 } else {
-                    PromptCard(title: "Выберите перевод", text: card.hanzi, speak: AnswerCheck.isChinese(card) ? card.hanzi : nil)
+                    PromptCard(title: "Выберите перевод", text: card.hanzi, card: card)
                     ForEach(options, id: \.self) { option in
                         OptionButton(text: option, state: optionState(option, card)) { choose(option, index) }
                     }
@@ -307,7 +310,7 @@ struct LearnView: View {
     private var finished: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image("human_happy").resizable().scaledToFit().frame(height: 170)
+            Image(systemName: "checkmark.seal").font(.system(size: 64)).foregroundStyle(Brand.sage)
             Text("Все слова выучены!").font(.title2.weight(.bold)).fontDesign(.serif)
             Text("\(items.count) слов, без ошибок с первого раза: \(items.filter { !$0.missed }.count)")
                 .foregroundStyle(.secondary)
@@ -377,7 +380,7 @@ struct LearnView: View {
             Haptics.success()
             if items[index].stage >= 2 {
                 if !items[index].missed { AnswerCheck.record(items[index].card, correct: true) }
-                try? context.save()
+                context.saveOrReport()
             }
         } else {
             if !items[index].missed { AnswerCheck.record(items[index].card, correct: false) }
@@ -402,7 +405,7 @@ struct LearnView: View {
         queue.removeFirst()
         if items[index].stage < 2, case .feedback(false, _) = phase { queue.append(index) }
         if queue.isEmpty {
-            try? context.save()
+            context.saveOrReport()
             phase = items.allSatisfy({ $0.stage >= 2 }) ? .finished : .roundDone
         } else {
             phase = .question
@@ -411,7 +414,7 @@ struct LearnView: View {
     }
 
     private func close() {
-        try? context.save()
+        context.saveOrReport()
         dismiss()
     }
 }
@@ -642,7 +645,7 @@ struct WordTestView: View {
 
     private func submit(_ questions: [Question]) {
         for question in questions { AnswerCheck.record(question.card, correct: isCorrect(question)) }
-        try? context.save()
+        context.saveOrReport()
         withAnimation { submitted = true }
         Haptics.success()
     }

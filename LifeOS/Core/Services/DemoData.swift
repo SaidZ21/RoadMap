@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 enum DemoData {
     static func seedIfEmpty(_ c: ModelContext) async {
-        let hasData = !DataService.all(Area.self, c).isEmpty || !DataService.all(Habit.self, c).isEmpty
+        let hasData = !DataService.all(Area.self, c).isEmpty
             || !DataService.all(Note.self, c).isEmpty   // книги не учитываются
         guard !hasData else { return }
 
@@ -94,45 +94,6 @@ enum DemoData {
         inbox.scheduledAt = today.adding(days: 1)
         c.insert(inbox)
 
-        // События
-        let workout = Event(title: "Тренировка", start: at(today.adding(days: -21), 7, 30), end: at(today.adding(days: -21), 8, 30))
-        workout.colorKey = "green"
-        workout.recurrence = .weekly
-        workout.weekdays = [2, 4, 6]
-        workout.reminderMinutes = 15
-        let reading = Event(title: "Чтение", start: at(today.adding(days: -14), 21), end: at(today.adding(days: -14), 21, 30))
-        reading.colorKey = "indigo"
-        reading.recurrence = .daily
-        let focus = Event(title: "Работа над проектом", start: at(today, 14), end: at(today, 16))
-        focus.colorKey = "orange"
-        let mentor = Event(title: "Встреча с наставником", start: at(today.adding(days: 2), 18), end: at(today.adding(days: 2), 19))
-        mentor.colorKey = "purple"
-        [workout, reading, focus, mentor].forEach(c.insert)
-
-        // Привычки с историей за 8 недель
-        let habitSpecs: [(String, String, String, HabitFrequency)] = [
-            ("Чтение 30 минут", "book", "indigo", .daily),
-            ("Пробежка", "figure.run", "green", .perWeek),
-            ("Утро без телефона", "sun.max", "orange", .daily),
-            ("10 китайских слов", "character.book.closed", "red", .daily)
-        ]
-        for (index, spec) in habitSpecs.enumerated() {
-            let habit = Habit(name: spec.0, order: index)
-            habit.symbol = spec.1
-            habit.colorKey = spec.2
-            habit.frequency = spec.3
-            habit.timesPerWeek = 3
-            habit.createdAt = today.adding(days: -56)
-            c.insert(habit)
-            for offset in 1...56 {
-                let day = today.adding(days: -offset)
-                let skip = spec.3 == .perWeek ? (offset % 7 != 1 && offset % 7 != 3 && offset % 7 != 5)
-                                              : ((offset * 7 + index * 3) % 9 == 0)
-                if !skip { c.insert(HabitLog(day: day, habit: habit)) }
-            }
-            if index == 0 || index == 2 { c.insert(HabitLog(day: today, habit: habit)) }
-        }
-
         // Заметки
         let summary = Note(kind: .note, title: "Конспект: Платон, «Государство»",
                            body: "## Главная мысль\nСправедливость — это порядок, при котором каждая часть занимается своим делом.\n\n## Ключевые идеи\n- Три части души: разум, дух, вожделение\n- Миф о пещере как образ познания\n- [x] Книга 1\n- [ ] Книги 2–3\n\n> Начало — самая важная часть работы.")
@@ -216,11 +177,15 @@ enum DemoData {
                                                          decks: ["Приветствия", "Еда"]))
                 WordFolderStore.shared.upsert(WordFolder(name: "Для книг", colorKey: "brown", symbol: "book", decks: ["Учёба"]))
             }
-            words.insert(StudyText(title: "我的朋友", body: "今天我和朋友一起学习。我们喜欢看书。谢谢你！"))
-            try? words.save()
+            for (word, reading, meaning) in [("book", "/bʊk/", "книга"), ("to borrow", "", "брать взаймы"), ("library", "/ˈlaɪbrəɹi/", "библиотека")] {
+                words.insert(WordCard(hanzi: word, pinyin: reading, translation: meaning, deck: "Unit 1"))
+            }
+            WordFolderStore.shared.upsert(WordFolder(name: "English", colorKey: "blue", symbol: "globe", decks: ["Unit 1"], language: .english))
+            words.insert(StudyText(title: "我的朋友", body: "今天我和朋友一起学习。我们喜欢看书，也喜欢喝茶。\n晚上我们去图书馆。图书馆很大，里面有很多中文书。谢谢你！"))
+            words.saveOrReport()
         }
 
-        try? c.save()
+        c.saveOrReport()
     }
 
     // MARK: Демо-EPUB

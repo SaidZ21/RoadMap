@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       screenshots:
-        description: 'После публикации .ipa снять скриншоты в симуляторе и прогнать unit-тесты'
+        description: 'Снять скриншоты в симуляторе'
         type: boolean
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Ошибка синтаксиса видна сразу, а не после десяти минут сборки.
       - name: Parser tests (word list import)
         run: |
           swiftc LifeOS/Core/Services/CardImportParser.swift tools/ParserTests/main.swift -o parser-tests
@@ -57,21 +58,47 @@ jobs:
           path: dist/LifeOS.ipa
           retention-days: 30
 
-      - name: Publish latest build as a release (direct download links)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Unit tests
         run: |
-          gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
-          sleep 3
-          gh release create latest-build dist/LifeOS.ipa \
-            --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" \
-            --notes "LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md. LifeOS-simulator.zip (для appetize.io) добавляется следующим шагом, вместе со скриншотами."
+          # xcodegen перезаписывает LifeOS.xcodeproj в рабочей копии раннера, поэтому шаг идёт после сборки .ipa.
+          brew install xcodegen > /dev/null 2>&1
+          xcodegen generate > /dev/null
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')))")
+          status=0
+          xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
+          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | sed "s|$PWD/||" | sort -u | tail -80 || true
+          if [ "$status" -ne 0 ] && ! grep -qE "error:|failed" test.log; then tail -40 test.log; fi
+          exit $status
 
-
-  # Скриншоты и unit-тесты идут следующим шагом, уже после публикации .ipa: ссылка на установку
-  # появляется через несколько минут и не ждёт симулятор. Если сборка не прошла, этот шаг не запускается.
-  screenshots:
+  # Ссылка на установку обновляется только из main и только когда сборка и тесты прошли.
+  publish:
     needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LifeOS-ipa
+      - name: Update the latest-build release
+        run: |
+          NOTES="LifeOS.ipa — для установки на iPhone через Sideloadly или AltStore. Инструкция: docs/INSTALL.md. Сборка из ${GITHUB_SHA::7}."
+          # Релиз не удаляется: если шаг сорвётся, прежняя ссылка продолжит работать.
+          if gh release view latest-build > /dev/null 2>&1; then
+            gh release upload latest-build LifeOS.ipa --clobber
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit latest-build --title "Последняя сборка" --notes "$NOTES" --prerelease
+          else
+            gh release create latest-build LifeOS.ipa --target "$GITHUB_SHA" --prerelease --title "Последняя сборка" --notes "$NOTES"
+          fi
+
+  # Снимки экранов с демо-данными: по ним видно, как приложение выглядит, и падает ли оно на запуске.
+  screenshots:
     if: github.event_name == 'push' || inputs.screenshots
     runs-on: macos-15
     timeout-minutes: 40
@@ -103,11 +130,6 @@ jobs:
           name: LifeOS-simulator-app
           path: dist/LifeOS-simulator.zip
           retention-days: 30
-
-      - name: Attach simulator app to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload latest-build dist/LifeOS-simulator.zip --clobber
 
       - name: Run in simulator and take screenshots
         run: |
@@ -164,6 +186,9 @@ jobs:
           launch -startTab 2 -wordsScreen bkrs -bkrsQuery привет; sleep 12; shot 03j-words-bkrs-russian
           launch -startTab 2 -wordsScreen bkrs -bkrsQuery "коксовый уголь"; sleep 12; shot 03k-words-bkrs-russian-phrase
           launch -startTab 2 -wordsScreen bkrs -bkrsQuery 猫猫虎虎啊; sleep 12; shot 03l-words-bkrs-word-by-word
+          launch -startTab 2 -wordsScreen text; sleep 3; shot 03m-words-text-pinyin
+          launch -startTab 2 -studyLanguage en; shot 03n-words-english
+          launch -startTab 2 -studyLanguage en -wordsScreen bkrs -bkrsQuery book; sleep 10; shot 03o-words-english-lookup
           launch -startTab 2 -wordsScreen folder; sleep 1; shot 03b-words-folder
           launch -startTab 2 -wordsScreen deck; sleep 1; shot 03c-words-set
           launch -startTab 2 -wordsScreen swipe; sleep 2; shot 03d-words-cards
@@ -171,9 +196,9 @@ jobs:
           launch -startTab 2 -wordsScreen learn; sleep 2; shot 03f-words-learn
           launch -startTab 2 -wordsScreen test; sleep 2; shot 03g-words-test
           launch -startTab 2 -wordsScreen match; sleep 2; shot 03h-words-match
-          launch -startTab 4 -startScreen route; shot 04-route
           launch -startTab 4 -startScreen plans; shot 05-plans
           launch -startTab 4; shot 06-more
+          launch -startTab 4 -startScreen settings; shot 06a-settings
 
           # Главная функция: выделение текста в книге и сохранение цитаты в избранное
           launch -startTab 1 -startBook epub; sleep 12; shot 07-reader-epub-honest-progress; cpu reader-epub
@@ -185,20 +210,15 @@ jobs:
           launch -startTab 1 -startBook epub -epubTheme green; sleep 4; shot 11-reader-green-background
 
           launch -startTab 1 -demoSearch Чехов; sleep 12; shot 11a-book-search
+          launch -startTab 1 -demoSearch ""; sleep 2; shot 11b-book-sources
+          launch -startTab 1 -startScreen author; sleep 10; shot 11c-author-shelf
           launch -startTab 3; shot 12-favorites
           launch -startTab 0; shot 13-today-after-reading
 
-          # Игра Evolution: хаб, начало забега и поздняя волна с улучшениями (демо-аргументы есть только в Debug)
-          launch -startTab 4 -startScreen evolution; shot 17-evolution-hub
-          launch -startTab 4 -startScreen evolution -demoRun YES; sleep 6; shot 18-evolution-run-start
-          sleep 14; shot 19-evolution-run-swarm
-          launch -startTab 4 -startScreen evolution -demoRun YES -demoWave 6; sleep 10; shot 20-evolution-run-wave6
-          launch -startTab 4 -startScreen evolution -demoRun YES -demoWave 9; sleep 9; shot 21-evolution-boss
-          launch -startTab 4 -startScreen evolution; shot 22-evolution-hub-active
           xcrun simctl ui "$UDID" appearance dark
           launch -startTab 0; shot 14-today-dark
           launch -startTab 2; shot 15-words-dark
-          launch -startTab 4 -startScreen route; shot 16-route-dark
+          launch -startTab 2 -wordsScreen text; sleep 2; shot 16-text-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
 
@@ -210,17 +230,3 @@ jobs:
           path: docs/screenshots
           if-no-files-found: ignore
           retention-days: 30
-
-      # Последним шагом: xcodegen перезаписывает LifeOS.xcodeproj в рабочей копии раннера.
-      - name: Unit tests (reading units and tickets)
-        continue-on-error: true
-        run: |
-          brew install xcodegen > /dev/null 2>&1
-          xcodegen generate > /dev/null
-          UDID=$(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -1)
-          status=0
-          xcodebuild test -project LifeOS.xcodeproj -scheme LifeOS -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || status=$?
-          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests|\*\* TEST" test.log | sed "s|$PWD/||" | sort -u | tail -80 || true
-          if [ "$status" -ne 0 ] && ! grep -qE "error:|failed" test.log; then tail -40 test.log; fi
-          exit $status

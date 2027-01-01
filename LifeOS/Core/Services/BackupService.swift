@@ -1,87 +1,138 @@
 import Foundation
 import SwiftData
 
-/// Экспорт всех данных в один читаемый JSON-файл (без файлов книг и вложений).
+/// Настройки, счётчики и метки, которые лежат в UserDefaults, но для читателя — такие же данные, как книги и слова.
+enum BackupSettings {
+    private static let keys: Set<String> = [
+        "appearance", "notificationsEnabled", "readingGoalMinutes", "epubFontScale", "epubTheme", "readerPaged", "readerHintSeen",
+        "swipeAutoSpeak", "swipePinyinOnFront", "swipeShuffle", "swipeTranslationFirst",
+        "paceSpeed", "paceColor", "paceBaseWPM", "paceRememberPlace", "dictionaryHistory", "quickWordDeck", "studyLanguage", "textPinyin",
+    ]
+    private static let prefixes = ["gameReviews-", "matchBest.", "paceMark.", "pdfTextMode-"]
+
+    static func isIncluded(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }
+
+    static func export(_ defaults: UserDefaults = .standard) throws -> Data {
+        let values = defaults.dictionaryRepresentation().filter { isIncluded($0.key) }
+        return try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+    }
+
+    /// Ставит только те значения, которых на этом устройстве ещё нет.
+    static func restore(_ data: Data, _ defaults: UserDefaults = .standard) throws {
+        guard !data.isEmpty,
+              let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return }
+        for (key, value) in values where isIncluded(key) && defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+    }
+
+    static func clear(_ defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where isIncluded(key) { defaults.removeObject(forKey: key) }
+    }
+}
+
+enum BackupError: LocalizedError {
+    case notBackup, newerVersion, oldVersion, zipFailed, noWords
+
+    var errorDescription: String? {
+        switch self {
+        case .notBackup: "Это не резервная копия Life OS."
+        case .newerVersion: "Копия сделана более новой версией приложения. Сначала обновите приложение."
+        case .oldVersion: "Это копия старого формата: в ней нет слов и файлов книг, восстановить её нельзя."
+        case .zipFailed: "Не удалось собрать файл копии. Проверьте свободное место на телефоне."
+        case .noWords: "Хранилище слов не открылось, поэтому копия была бы без слов. Перезапустите приложение и повторите."
+        }
+    }
+}
+
+/// Резервная копия — один ZIP: `data.json` со всеми записями, папки `Books` и `Attachments` с файлами.
 @MainActor
 enum BackupService {
-    static func export(_ c: ModelContext) throws -> URL {
-        let iso = ISO8601DateFormatter()
-        func d(_ date: Date?) -> Any { date.map { iso.string(from: $0) } ?? NSNull() }
-        func id(_ uuid: UUID?) -> Any { uuid?.uuidString ?? NSNull() }
-        func text(_ data: Data?) -> Any { data.flatMap { String(data: $0, encoding: .utf8) } ?? NSNull() }
+    nonisolated private static let dataName = "data.json"
 
-        var root: [String: Any] = ["version": 2, "exportedAt": iso.string(from: Date())]
-        root["areas"] = DataService.all(Area.self, c).map {
-            ["uid": $0.uid.uuidString, "name": $0.name, "detail": $0.detail, "color": $0.colorKey, "symbol": $0.symbol,
-             "order": $0.order, "archived": $0.isArchived, "createdAt": d($0.createdAt)] as [String: Any]
-        }
-        root["goals"] = DataService.all(Goal.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "detail": $0.detail, "status": $0.statusRaw, "priority": $0.priorityRaw,
-             "order": $0.order, "dueDate": d($0.dueDate), "createdAt": d($0.createdAt), "completedAt": d($0.completedAt),
-             "area": id($0.area?.uid)] as [String: Any]
-        }
-        root["stages"] = DataService.all(Stage.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "detail": $0.detail, "status": $0.statusRaw, "order": $0.order,
-             "dueDate": d($0.dueDate), "completedAt": d($0.completedAt), "goal": id($0.goal?.uid)] as [String: Any]
-        }
-        root["tasks"] = DataService.all(TaskItem.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "detail": $0.detail, "done": $0.isDone, "paused": $0.isPaused,
-             "completedAt": d($0.completedAt), "priority": $0.priorityRaw, "order": $0.order, "dueDate": d($0.dueDate),
-             "scheduledAt": d($0.scheduledAt), "hasTime": $0.hasTime, "duration": $0.durationMinutes, "reminder": $0.reminder,
-             "goal": id($0.goal?.uid), "stage": id($0.stage?.uid), "parent": id($0.parent?.uid)] as [String: Any]
-        }
-        root["events"] = DataService.all(Event.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "detail": $0.detail, "start": d($0.start), "end": d($0.end),
-             "allDay": $0.isAllDay, "color": $0.colorKey, "recurrence": $0.recurrenceRaw, "interval": $0.interval,
-             "weekdays": $0.weekdays, "recurrenceEnd": d($0.recurrenceEnd), "skipped": $0.skippedDays.map { iso.string(from: $0) },
-             "reminderMinutes": $0.reminderMinutes] as [String: Any]
-        }
-        root["habits"] = DataService.all(Habit.self, c).map {
-            ["uid": $0.uid.uuidString, "name": $0.name, "symbol": $0.symbol, "color": $0.colorKey, "frequency": $0.frequencyRaw,
-             "weekdays": $0.weekdays, "timesPerWeek": $0.timesPerWeek, "archived": $0.isArchived, "createdAt": d($0.createdAt),
-             "log": $0.logList.map { iso.string(from: $0.day) }.sorted()] as [String: Any]
-        }
-        root["books"] = DataService.all(Book.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "author": $0.author, "format": $0.formatRaw, "status": $0.statusRaw,
-             "progress": $0.progress, "addedAt": d($0.addedAt), "startedAt": d($0.startedAt), "finishedAt": d($0.finishedAt),
-             "bookmarks": $0.bookmarkList.map { ["title": $0.title, "page": $0.pageIndex, "spine": $0.spineIndex, "scroll": $0.scroll] as [String: Any] },
-             "readingSeconds": ($0.sessions ?? []).map(\.seconds).reduce(0, +)] as [String: Any]
-        }
-        root["highlights"] = DataService.all(Highlight.self, c).map {
-            ["uid": $0.uid.uuidString, "text": $0.text, "comment": $0.comment, "color": $0.colorKey, "favorite": $0.isFavorite,
-             "chapter": $0.chapter, "page": $0.pageIndex, "spine": $0.spineIndex, "start": $0.startOffset, "end": $0.endOffset,
-             "createdAt": d($0.createdAt), "book": id($0.book?.uid)] as [String: Any]
-        }
-        root["notes"] = DataService.all(Note.self, c).map {
-            ["uid": $0.uid.uuidString, "title": $0.title, "body": $0.body, "kind": $0.kindRaw, "favorite": $0.isFavorite,
-             "pinned": $0.isPinned, "tags": $0.tags, "url": $0.sourceURL, "createdAt": d($0.createdAt), "updatedAt": d($0.updatedAt)] as [String: Any]
-        }
-        root["links"] = DataService.all(EntityLink.self, c).map {
-            ["aKind": $0.aKindRaw, "a": $0.aID.uuidString, "bKind": $0.bKindRaw, "b": $0.bID.uuidString] as [String: Any]
-        }
-        if let game = AppStores.evolution?.mainContext {
-            root["readingUnits"] = DataService.all(ReadingUnitRecord.self, game).map {
-                ["uid": $0.uid.uuidString, "book": $0.bookUID.uuidString, "bookTitle": $0.bookTitle, "key": $0.unitKey,
-                 "title": $0.title, "source": $0.sourceTypeRaw, "start": $0.startIndex, "end": $0.endIndex,
-                 "progress": $0.furthestProgress, "seconds": $0.secondsSpent, "completedAt": d($0.completedAt),
-                 "ticketConsumedAt": d($0.ticketConsumedAt), "createdAt": d($0.createdAt)] as [String: Any]
-            }
-            root["evolutionProfile"] = DataService.all(EvolutionProfile.self, game).map {
-                ["uid": $0.uid.uuidString, "experience": $0.experience, "resources": $0.resources, "stage": $0.evolutionStage,
-                 "camp": $0.campLevels, "createdAt": d($0.createdAt), "updatedAt": d($0.updatedAt)] as [String: Any]
-            }
-            root["evolutionRuns"] = DataService.all(EvolutionRun.self, game).map {
-                ["uid": $0.uid.uuidString, "readingUnit": $0.readingUnitUID.uuidString, "startedAt": d($0.startedAt),
-                 "finishedAt": d($0.finishedAt), "duration": $0.durationSeconds, "result": $0.resultRaw, "wave": $0.waveReached,
-                 "enemies": $0.enemiesDefeated, "experience": $0.experienceEarned, "resources": $0.resourcesEarned,
-                 "checkpoint": text($0.saveStateData)] as [String: Any]
-            }
-        }
-
-        let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+    static func export(_ context: ModelContext) async throws -> URL {
+        guard let words = AppStores.words?.mainContext else { throw BackupError.noWords }
+        let contents = try BackupContents(context, words: words, folders: WordFolderStore.shared.folders, settings: BackupSettings.export())
         let stamp = Date().formatted(.iso8601.year().month().day())
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("LifeOS-backup-\(stamp).json")
-        try data.write(to: url, options: .atomic)
-        return url
+        return try await Task.detached(priority: .userInitiated) {
+            try pack(contents, name: "LifeOS-backup-\(stamp)", books: FileStore.books, attachments: FileStore.attachments)
+        }.value
+    }
+
+    /// Возвращает число добавленных записей.
+    static func restore(from url: URL, into context: ModelContext) async throws -> Int {
+        guard let words = AppStores.words?.mainContext else { throw BackupError.noWords }
+        let contents = try await Task.detached(priority: .userInitiated) {
+            try unpack(url, books: FileStore.books, attachments: FileStore.attachments)
+        }.value
+        let added = try contents.insertMissing(into: context, words: words)
+        WordFolderStore.shared.merge(contents.folders)
+        try BackupSettings.restore(contents.settings)
+        return added
+    }
+
+    // MARK: Файл копии
+
+    nonisolated static func pack(_ contents: BackupContents, name: String, books: URL, attachments: URL) throws -> URL {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("backup-" + UUID().uuidString, isDirectory: true)
+        let folder = work.appendingPathComponent(name, isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+
+        try JSONEncoder().encode(contents).write(to: folder.appendingPathComponent(dataName))
+        // На APFS копия занимает место только при изменении, поэтому книги не удваиваются на диске.
+        try fm.copyItem(at: books, to: folder.appendingPathComponent("Books"))
+        try fm.copyItem(at: attachments, to: folder.appendingPathComponent("Attachments"))
+
+        // Система сама собирает ZIP из папки, когда её читают «для отправки».
+        let target = fm.temporaryDirectory.appendingPathComponent(name + ".zip")
+        try? fm.removeItem(at: target)
+        var coordinationError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zip in
+            do { try fm.copyItem(at: zip, to: target) } catch { copyError = error }
+        }
+        if let error = coordinationError ?? copyError { throw error }
+
+        // Копия, которую нельзя прочитать обратно, хуже её отсутствия.
+        guard try read(ZipArchive(url: target)).contents == contents else { throw BackupError.zipFailed }
+        return target
+    }
+
+    nonisolated private static func read(_ archive: ZipArchive) throws -> (contents: BackupContents, prefix: String) {
+        guard let entry = archive.entries.first(where: { $0.path == dataName || $0.path.split(separator: "/").dropFirst().joined(separator: "/") == dataName }) else {
+            throw BackupError.notBackup
+        }
+        let data = try archive.extract(entry)
+        struct Header: Decodable { let version: Int }
+        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw BackupError.notBackup }
+        if header.version > BackupContents.currentVersion { throw BackupError.newerVersion }
+        if header.version < BackupContents.currentVersion { throw BackupError.oldVersion }
+        return (try JSONDecoder().decode(BackupContents.self, from: data), String(entry.path.dropLast(dataName.count)))
+    }
+
+    /// Читает копию и возвращает на место файлы книг и вложений, которых нет на устройстве.
+    nonisolated static func unpack(_ url: URL, books: URL, attachments: URL) throws -> BackupContents {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Раньше копией был один JSON без файлов.
+        if url.pathExtension.lowercased() == "json" { throw BackupError.oldVersion }
+        let archive = try ZipArchive(url: url)
+        let (contents, prefix) = try read(archive)
+
+        let fm = FileManager.default
+        for (name, directory) in [("Books/", books), ("Attachments/", attachments)] {
+            // Проверяется верхний уровень: папка книги целиком или файл вложения целиком.
+            let present = Set((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
+            for entry in archive.entries where !entry.isDirectory && entry.path.hasPrefix(prefix + name) {
+                guard let path = ZipArchive.safePath(String(entry.path.dropFirst((prefix + name).count))),
+                      let top = path.split(separator: "/").first, !present.contains(String(top)) else { continue }
+                let target = directory.appendingPathComponent(path)
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try archive.extract(entry).write(to: target, options: .atomic)
+            }
+        }
+        return contents
     }
 }

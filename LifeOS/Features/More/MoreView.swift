@@ -1,15 +1,14 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 import UserNotifications
 
 enum MoreRoute: String, Hashable {
-    case route, evolution, plans, calendar, notes, favorites, habits, analytics, settings
+    case plans, notes, settings
 }
 
 struct MoreView: View {
     @Query private var notes: [Note]
-    @Query(filter: #Predicate<Highlight> { $0.isFavorite }) private var quotes: [Highlight]
-    @Query private var habits: [Habit]
     /// Открытый экран можно задать аргументом запуска `-startScreen notes` (для скриншотов в CI).
     @State private var path: [MoreRoute] = UserDefaults.standard.string(forKey: "startScreen")
         .flatMap(MoreRoute.init(rawValue:)).map { [$0] } ?? []
@@ -18,8 +17,6 @@ struct MoreView: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    row(.route, "Маршрут", "figure.walk", .brown, "")
-                    row(.evolution, "Evolution", "pawprint.fill", .green, "")
                     row(.plans, "Планы", "map", .orange, "")
                     row(.notes, "Заметки", "note.text", .orange, "\(notes.count)")
                 }
@@ -31,14 +28,8 @@ struct MoreView: View {
             .navigationTitle("Ещё")
             .navigationDestination(for: MoreRoute.self) { route in
                 switch route {
-                case .route: RouteView()
-                case .evolution: EvolutionEntry()
                 case .plans: RoadmapView()
-                case .calendar: CalendarView()
                 case .notes: NotesView()
-                case .favorites: FavoritesView()
-                case .habits: HabitsView()
-                case .analytics: AnalyticsView()
                 case .settings: SettingsView()
                 }
             }
@@ -69,6 +60,9 @@ struct SettingsView: View {
     @State private var backupURL: URL?
     @State private var errorText: String?
     @State private var confirmWipe = false
+    @State private var pickingBackup = false
+    @State private var working: String?
+    @State private var resultText: String?
 
     var body: some View {
         Form {
@@ -94,20 +88,22 @@ struct SettingsView: View {
             } header: {
                 Text("Уведомления")
             } footer: {
-                Text("Напоминания о событиях, задачах и привычках создаются на устройстве и работают без интернета.")
+                Text("Напоминания о задачах создаются на устройстве и работают без интернета.")
             }
 
             Section {
                 LabeledContent("Занято на устройстве", value: storageText)
-                Button("Создать резервную копию (JSON)") {
-                    do {
-                        backupURL = try BackupService.export(context)
-                    } catch {
-                        errorText = error.localizedDescription
-                    }
+                Button("Создать резервную копию") {
+                    run("Собираю копию…") { backupURL = try await BackupService.export(context) }
                 }
+                .disabled(working != nil)
                 if let backupURL {
                     ShareLink(item: backupURL) { Label("Сохранить или отправить файл", systemImage: "square.and.arrow.up") }
+                }
+                Button("Восстановить из копии") { pickingBackup = true }
+                    .disabled(working != nil)
+                if let working {
+                    HStack(spacing: 10) { ProgressView(); Text(working).foregroundStyle(.secondary) }
                 }
                 Button("Удалить все данные", role: .destructive) { confirmWipe = true }
                 #if DEBUG
@@ -118,7 +114,7 @@ struct SettingsView: View {
             } header: {
                 Text("Данные")
             } footer: {
-                Text("Все данные хранятся только на этом устройстве. Резервная копия содержит цели, задачи, события, привычки, заметки, выделения, связи, завершённые главы с билетами и прогресс Evolution — без файлов книг и вложений.")
+                Text("Все данные хранятся только на этом телефоне. В копию входит всё: книги с файлами и местом чтения, цитаты, слова, тексты, папки, заметки, планы и настройки. Сохраните файл вне телефона. Восстановление добавляет недостающее и не трогает то, что уже есть.")
             }
 
             Section("О приложении") {
@@ -147,10 +143,35 @@ struct SettingsView: View {
                 backupURL = nil
             }
         }
+        .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.zip, .json]) { result in
+            switch result {
+            case .success(let url):
+                run("Восстанавливаю…") {
+                    let added = try await BackupService.restore(from: url, into: context)
+                    resultText = added == 0 ? "Всё из этой копии уже есть на телефоне." : "Добавлено записей: \(added)."
+                }
+            case .failure(let error):
+                errorText = error.localizedDescription
+            }
+        }
+        .alert("Копия восстановлена", isPresented: Binding(get: { resultText != nil }, set: { if !$0 { resultText = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(resultText ?? "")
+        }
         .alert("Ошибка", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorText ?? "")
+        }
+    }
+
+    /// Долгая работа с копией: показывает, что происходит, и сообщает об ошибке.
+    private func run(_ title: String, _ action: @escaping @MainActor () async throws -> Void) {
+        working = title
+        Task {
+            do { try await action() } catch { errorText = error.localizedDescription }
+            working = nil
         }
     }
 }

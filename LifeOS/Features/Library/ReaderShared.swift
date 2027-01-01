@@ -6,6 +6,15 @@ enum ReaderTarget {
     case bookmark(Bookmark)
 }
 
+/// Книгу открыли на цитате или закладке, чтобы посмотреть место: сохранённое место чтения не сбивается,
+/// пока читатель не провёл здесь минуту активного чтения.
+@MainActor
+enum ReaderPosition {
+    static func shouldSave(_ target: ReaderTarget?) -> Bool {
+        target == nil || ReadingTracker.total >= 60
+    }
+}
+
 struct ReaderRequest: Identifiable {
     let book: Book
     var target: ReaderTarget?
@@ -17,7 +26,7 @@ struct ReaderView: View {
     let request: ReaderRequest
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @State private var openedAt = Date()
+    @Environment(\.scenePhase) private var scenePhase
     /// Для PDF: показывать адаптированный под экран текст (true) или исходные страницы (false).
     @State private var textMode: Bool
     @State private var reflow: EPUBManifest?
@@ -98,19 +107,18 @@ struct ReaderView: View {
             Text("В этом PDF нет текстового слоя — скорее всего, это скан. Книга открыта в исходном виде.")
         }
         .onAppear {
-            openedAt = Date()
-            ReadingTracker.reset()
+            ReadingTracker.start()
             book.lastOpenedAt = Date()
         }
-        .onDisappear {
-            // Для текстовой читалки в зачёт идёт только активное время; для исходных страниц PDF — время открытия.
-            let seconds = ReadingTracker.isTracking ? ReadingTracker.activeSeconds : Int(Date().timeIntervalSince(openedAt))
-            ReadingTracker.reset()
-            if seconds >= 20 {
-                context.insert(ReadingSession(day: Date().startOfDay, seconds: min(seconds, 6 * 3600), book: book))
-            }
-            try? context.save()
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { saveReading() }
         }
+        .onDisappear(perform: saveReading)
+    }
+
+    private func saveReading() {
+        ReadingTracker.flush(book, context)
+        context.saveOrReport()
     }
 
     private var missing: some View {

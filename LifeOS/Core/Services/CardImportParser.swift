@@ -118,8 +118,10 @@ enum CardImportParser {
     private static func clean(_ s: String) -> String {
         var value = s.trimmingCharacters(in: .whitespacesAndNewlines)
         // Нумерация в начале строки: «1. word», «2) word».
-        if let match = value.range(of: #"^\d{1,4}[.)]\s+"#, options: .regularExpression) {
-            value.removeSubrange(match)
+        let digits = value.prefix { $0.isASCII && $0.isNumber }
+        let rest = value.dropFirst(digits.count)
+        if (1...4).contains(digits.count), rest.first == "." || rest.first == ")", rest.dropFirst().first?.isWhitespace == true {
+            value = rest.dropFirst().trimmingCharacters(in: .whitespaces)
         }
         return value
     }

@@ -471,13 +471,12 @@ struct PDFReaderView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @State private var controller = PDFReaderController()
-    @State private var tracker = ReadingUnitTracker()
-    @State private var hasOutlineUnits = true
-    @State private var showUnits = false
     @State private var showPanel = false
     @State private var editing: Highlight?
     @State private var sliderValue = 0.0
     @State private var isScrubbing = false
+    @State private var jumpedBySlider = false
+    @State private var lastTurn = Date()
     @State private var showSearch = false
     @State private var toast: String?
     @AppStorage("readerHintSeen") private var hintSeen = false
@@ -547,11 +546,6 @@ struct PDFReaderView: View {
             .sheet(isPresented: $showSearch) {
                 PDFSearchSheet(controller: controller)
             }
-            .sheet(isPresented: $showUnits) {
-                PDFUnitsSheet(book: book, pageCount: controller.pageCount, currentPage: controller.pageIndex) {
-                    tracker.replaceUnits(customUnits(), page: controller.pageIndex)
-                }
-            }
             .sheet(isPresented: $showPanel) { panel }
             .sheet(item: $editing) { highlightSheet($0) }
             .alert("Ведущая подсветка", isPresented: paceMessageShown) {
@@ -564,9 +558,6 @@ struct PDFReaderView: View {
     private var withLifecycle: some View {
         withSheets
             .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in tick() }
-            .onChange(of: controller.isLoaded) { _, loaded in
-                if loaded { setupUnits() }
-            }
             .onAppear(perform: start)
             .onDisappear(perform: close)
             .onChange(of: controller.pageIndex) { _, index in pageChanged(index) }
@@ -577,10 +568,6 @@ struct PDFReaderView: View {
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if controller.isLoaded, !hasOutlineUnits, AppStores.evolution != nil {
-                Button { showUnits = true } label: { Image(systemName: "ticket") }
-                    .accessibilityLabel("Разделы чтения для билетов")
-            }
             Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
                 .accessibilityLabel("Поиск по книге")
             Button(action: toggleBookmark) {
@@ -609,7 +596,6 @@ struct PDFReaderView: View {
         } else if controller.isLoaded {
             VStack(spacing: 0) {
                 if !hintSeen { ReaderHint { withAnimation { hintSeen = true } } }
-                ReadingUnitBar(tracker: tracker)
                 pageBar
             }
         }
@@ -640,20 +626,25 @@ struct PDFReaderView: View {
     }
 
     private func tick() {
-        if scenePhase == .active, controller.isLoaded { tracker.tick() }
+        // Страница, которую не листали пять минут, — телефон отложили, а не читают.
+        guard scenePhase == .active, controller.isLoaded, Date().timeIntervalSince(lastTurn) < 300 else { return }
+        ReadingTracker.add(1)
     }
 
     private func pageChanged(_ index: Int) {
         guard controller.isLoaded else { return }
-        tracker.movePDF(page: index)
-        book.pdfPage = index
-        book.updateProgress(Double(index + 1) / Double(max(controller.pageCount, 1)))
+        lastTurn = Date()
+        if ReaderPosition.shouldSave(target) {
+            book.pdfPage = index
+            // Перелистнуть в конец ползунком — ещё не дочитать.
+            book.updateProgress(Double(index + 1) / Double(max(controller.pageCount, 1)), mayFinish: !jumpedBySlider)
+        }
+        jumpedBySlider = false
         if !isScrubbing { sliderValue = Double(index) }
     }
 
     private func close() {
         UIApplication.shared.isIdleTimerDisabled = false
-        tracker.close()
         controller.teardown()
     }
 
@@ -681,7 +672,9 @@ struct PDFReaderView: View {
             if controller.pageCount > 1 {
                 Slider(value: $sliderValue, in: 0...Double(controller.pageCount - 1), step: 1) { active in
                     isScrubbing = active
-                    if !active { controller.go(toPage: Int(sliderValue)) }
+                    guard !active, Int(sliderValue) != controller.pageIndex else { return }
+                    jumpedBySlider = true
+                    controller.go(toPage: Int(sliderValue))
                 }
                 .accessibilityLabel("Страница")
             }
@@ -741,21 +734,6 @@ struct PDFReaderView: View {
         }
     }
 
-    /// Главы берутся из оглавления PDF; если его нет — из разделов, заданных пользователем.
-    private func setupUnits() {
-        let outline = ReadingUnits.pdfOutline(controller.outline, pageCount: controller.pageCount)
-        hasOutlineUnits = !outline.isEmpty
-        tracker.configure(book: book, units: outline.isEmpty ? customUnits() : outline)
-        tracker.movePDF(page: controller.pageIndex)
-    }
-
-    private func customUnits() -> [ReadingUnit] {
-        guard let game = AppStores.evolution?.mainContext else { return [] }
-        return GameTicketService.records(bookUID: book.uid, game)
-            .filter { $0.source == .pdfCustom && !$0.isDeleted }
-            .map(\.unit)
-    }
-
     private func toggleBookmark() {
         if let bookmark = currentBookmark {
             context.delete(bookmark)
@@ -766,7 +744,7 @@ struct PDFReaderView: View {
             bookmark.pageIndex = controller.pageIndex
             context.insert(bookmark)
         }
-        try? context.save()
+        context.saveOrReport()
         Haptics.tap()
     }
 
@@ -780,7 +758,7 @@ struct PDFReaderView: View {
         context.insert(highlight)
         controller.addAnnotations(for: highlight)
         controller.clearSelection()
-        try? context.save()
+        context.saveOrReport()
         hintSeen = true
         if favorite {
             Haptics.success()

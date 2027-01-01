@@ -15,6 +15,7 @@ struct LibraryView: View {
     @State private var reading: ReaderRequest?
     @State private var showFreeSearch = false
     @State private var showTopBooks = false
+    @State private var showAuthor = false
     @State private var quoteDetail: Highlight?
 
     private var recentQuotes: [Highlight] {
@@ -110,11 +111,13 @@ struct LibraryView: View {
                 }
             }
             .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
+            .navigationDestination(isPresented: $showAuthor) { AuthorBooksView(author: AuthorShelf.all[0].authors[6]) }
             .navigationDestination(isPresented: $showTopBooks) { TopBooksView() }
             #if DEBUG
             .task {
                 // Для автоматических скриншотов: `-startScreen topBooks` сразу открывает подборку.
                 if UserDefaults.standard.string(forKey: "startScreen") == "topBooks" { showTopBooks = true }
+                if UserDefaults.standard.string(forKey: "startScreen") == "author" { showAuthor = true }
             }
             .task {
                 // Для автоматической проверки: `-demoSearch Чехов` сразу открывает поиск с запросом.
@@ -225,17 +228,11 @@ struct LibraryView: View {
             var errors: [String] = []
             for url in urls {
                 do {
-                    let imported = try await BookImporter.importBook(from: url)
-                    let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
-                    book.fileName = imported.fileName
-                    book.coverName = imported.coverName
-                    book.pageCount = imported.pageCount
-                    context.insert(book)
+                    try await Bookshelf.add(file: url, to: context)
                 } catch {
                     errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
-            try? context.save()
             isImporting = false
             importErrors = errors
             if errors.isEmpty { Haptics.success() }

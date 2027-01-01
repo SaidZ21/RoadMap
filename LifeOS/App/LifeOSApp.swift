@@ -17,7 +17,7 @@ struct LifeOSApp: App {
             loadError = error.localizedDescription
         }
         AppStores.words = try? WordsContainer.make()
-        AppStores.evolution = try? EvolutionContainer.make()
+        AppStores.removeGameStore()
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         Self.configureAppearance()
     }
@@ -50,6 +50,7 @@ struct RootView: View {
     /// Стартовая вкладка; задаётся аргументом запуска `-startTab N` (используется для скриншотов в CI).
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var openError: String?
+    private var saveReporter: SaveReporter { SaveReporter.shared }
 
     @ViewBuilder private var wordsTab: some View {
         if let words = AppStores.words {
@@ -81,13 +82,7 @@ struct RootView: View {
             // Книга, открытая из «Файлов», Safari или мессенджера через «Открыть в Life OS».
             Task {
                 do {
-                    let imported = try await BookImporter.importBook(from: url)
-                    let book = Book(uid: imported.uid, title: imported.title, author: imported.author, format: imported.format)
-                    book.fileName = imported.fileName
-                    book.coverName = imported.coverName
-                    book.pageCount = imported.pageCount
-                    context.insert(book)
-                    try? context.save()
+                    try await Bookshelf.add(file: url, to: context)
                     tab = 1
                 } catch {
                     openError = error.localizedDescription
@@ -99,20 +94,24 @@ struct RootView: View {
         } message: {
             Text(openError ?? "")
         }
+        .alert("Не удалось сохранить", isPresented: Binding(get: { saveReporter.message != nil }, set: { if !$0 { saveReporter.message = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveReporter.message ?? "")
+        }
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { try? context.save() }
+            if phase == .background { context.saveOrReport() }
             if phase != .inactive { NotificationService.refresh(context) }
         }
         .task {
             // Автосохранение SwiftData срабатывает не сразу; при принудительном закрытии приложения
-            // свежие изменения терялись, поэтому несохранённое записывается каждые две секунды.
+            // свежие изменения терялись, поэтому несохранённое записывается каждые три секунды.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if context.hasChanges { try? context.save() }
+                if context.hasChanges { context.saveOrReport() }
             }
         }
-        .task { StarterBooks.removeUntouchedIfNeeded(context) }
         #if DEBUG
         .task {
             // Демо-данные появляются только в отладочной сборке и только по аргументу `-seedDemo YES`.

@@ -139,7 +139,7 @@ struct MoveWordsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Перенести") {
                         destination.apply(to: cards)
-                        try? context.save()
+                        context.saveOrReport()
                         Haptics.success()
                         onDone()
                         dismiss()
