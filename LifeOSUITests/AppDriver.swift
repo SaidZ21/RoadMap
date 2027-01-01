@@ -5,8 +5,18 @@ import XCTest
 enum AppDriver {
     static func launch(tab: Int, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU",
-                               "-resetDemo", "YES", "-seedDemo", "YES", "-startTab", "\(tab)"] + extra
+        let common = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU", "-startTab", "\(tab)"]
+        let demo = ["-resetDemo", "YES", "-seedDemo", "YES"]
+        // Экран из аргумента открывается сразу при запуске, поэтому данные к этому времени уже должны лежать в базе.
+        let needsData = extra.contains("-wordsScreen") || extra.contains("-startBook")
+        if needsData {
+            app.launchArguments = common + demo
+            app.launch()
+            _ = app.tabBars.firstMatch.waitForExistence(timeout: 20)
+            sleep(4)
+            app.terminate()
+        }
+        app.launchArguments = common + (needsData ? [] : demo) + extra
         app.launch()
         return app
     }

@@ -28,20 +28,31 @@ final class ScenarioTests: XCTestCase {
         query.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label)).firstMatch
     }
 
-    /// Нажимает кнопку, при необходимости прокручивая до неё экран.
+    /// Нажимает кнопку, при необходимости прокручивая до неё экран. Нажатие — в точку экрана, как пальцем:
+    /// обычный `tap()` сначала просит систему прокрутить к кнопке и на кнопках верхней панели сбоит.
     private func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let button = element(label, in: app.buttons)
-        var tries = 0
-        while !(button.waitForExistence(timeout: tries == 0 ? 6 : 1) && button.isHittable), tries < 6 {
-            app.swipeUp(velocity: .slow)
-            tries += 1
+        _ = element(label, in: app.buttons).waitForExistence(timeout: 6)
+        for attempt in 0..<7 {
+            if let button = visibleButton(label) {
+                AppDriver.tap(app, CGPoint(x: button.frame.midX, y: button.frame.midY))
+                usleep(700_000)
+                return
+            }
+            if attempt < 6 { app.swipeUp(velocity: .slow) }
         }
-        guard button.exists else {
-            print("STEP нет кнопки «\(label)»; видно: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
-            return XCTFail("нет кнопки «\(label)»", file: file, line: line)
+        print("STEP нет кнопки «\(label)»; видно: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
+        XCTFail("нет кнопки «\(label)»", file: file, line: line)
+    }
+
+    /// Точное название важнее начала; кнопка на верхнем экране важнее такой же под ним.
+    private func visibleButton(_ label: String) -> XCUIElement? {
+        for format in ["label == %@", "label BEGINSWITH %@"] {
+            let found = app.buttons.matching(NSPredicate(format: format, label)).allElementsBoundByIndex
+            if let hit = found.last(where: \.isHittable) { return hit }
+            let screen = app.frame
+            if let shown = found.last(where: { !$0.frame.isEmpty && $0.frame.midY < 110 && screen.contains($0.frame) }) { return shown }
         }
-        button.tap()
-        usleep(600_000)
+        return nil
     }
 
     /// Кнопка подтверждения поверх экрана: в диалоге она последняя с таким именем.
