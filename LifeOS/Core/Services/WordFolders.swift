@@ -23,18 +23,31 @@ final class WordFolderStore {
 
     private(set) var folders: [WordFolder] = []
     private let url: URL
-    /// Файл есть, но не прочитался: перезаписывать его нельзя, иначе папки пропадут окончательно.
+    /// Файл есть, но не прочитался и не отложен в сторону: перезаписывать его нельзя, иначе папки пропадут окончательно.
     private var isUnreadable = false
 
     init(url: URL) {
         self.url = url
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         do {
-            folders = try JSONDecoder().decode([WordFolder].self, from: Data(contentsOf: url))
+            let data = try Data(contentsOf: url)
+            do {
+                folders = try JSONDecoder().decode([WordFolder].self, from: data)
+            } catch {
+                // Испорченный файл остаётся на телефоне под другим именем, а папки можно создать заново
+                // или вернуть из резервной копии.
+                try FileManager.default.moveItem(at: url, to: Self.brokenCopy(of: url))
+                SaveReporter.shared.report(error, "Файл папок слов испорчен и отложен, слова на месте")
+            }
         } catch {
             isUnreadable = true
             SaveReporter.shared.report(error, "Не удалось прочитать папки слов")
         }
+    }
+
+    static func brokenCopy(of url: URL) -> URL {
+        let stamp = Int(Date().timeIntervalSince1970)
+        return url.deletingPathExtension().appendingPathExtension("broken-\(stamp).json")
     }
 
     func folder(id: UUID) -> WordFolder? { folders.first { $0.id == id } }

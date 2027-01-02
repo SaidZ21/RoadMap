@@ -11,4 +11,9 @@ enum ReviewLog {
     static func add() {
         UserDefaults.standard.set(today + 1, forKey: key(Date()))
     }
+
+    /// Последний ответ отменили.
+    static func undo() {
+        UserDefaults.standard.set(max(today - 1, 0), forKey: key(Date()))
+    }
 }

@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 
+/// Правка слова. Новую карточку экран получает ещё не записанной в базу и добавляет её сам, если слово ввели:
+/// передумавший человек не оставляет пустых карточек.
 struct CardEditorView: View {
     @Bindable var card: WordCard
     var decks: [String] = []
@@ -12,9 +14,10 @@ struct CardEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var destination = WordDestination()
     @State private var destinationReady = false
-    @State private var isNew = false
     /// После удаления к карточке обращаться нельзя: база могла уже стереть её данные.
     @State private var deleted = false
+
+    private var isNew: Bool { card.modelContext == nil }
 
     private var language: StudyLanguage {
         if let id = destination.folderID, let language = WordFolderStore.shared.folder(id: id)?.language { return language }
@@ -58,19 +61,7 @@ struct CardEditorView: View {
             Section("Куда добавить") {
                 WordDestinationPicker(destination: $destination, decks: decks)
             }
-            Section {
-                LabeledContent("Ступень запоминания", value: "\(card.box) из \(WordCard.intervals.count - 1)")
-                LabeledContent("Повторений", value: "\(card.reviews)")
-                Button("Начать учить заново") {
-                    card.box = 0
-                    card.dueAt = Date()
-                }
-                Button("Удалить слово", role: .destructive) {
-                    deleted = true
-                    context.delete(card)
-                    dismiss()
-                }
-            }
+            if !isNew { progressSection }
         }
         .screenBackground()
         .navigationTitle("Слово")
@@ -81,26 +72,50 @@ struct CardEditorView: View {
         .onAppear {
             guard !destinationReady else { return }
             destinationReady = true
-            isNew = card.isBlank
             if let initialFolder, card.deck.isEmpty {
                 destination = .inFolder(initialFolder, existing: decks)
             } else {
                 destination = .of(deck: card.deck)
             }
         }
-        .onDisappear {
-            if deleted {
-                // Осталось только сохранить удаление.
-            } else if card.isBlank {
-                context.delete(card)
-            } else if destination.isValid {
-                if isNew, let newCardLanguage {
-                    destination.placeInSection(newCardLanguage, cards: (try? context.fetch(FetchDescriptor<WordCard>())) ?? [], existing: decks)
-                }
-                destination.apply(to: [card])
+        .onDisappear(perform: save)
+    }
+
+    private var progressSection: some View {
+        Section {
+            LabeledContent("Ступень запоминания", value: "\(card.box) из \(WordCard.intervals.count - 1)")
+            LabeledContent("Повторений", value: "\(card.reviews)")
+            Button("Начать учить заново") {
+                card.box = 0
+                card.dueAt = Date()
             }
-            context.saveOrReport()
+            Button("Удалить слово", role: .destructive) {
+                deleted = true
+                context.delete(card)
+                dismiss()
+            }
         }
+    }
+
+    private func save() {
+        if !deleted {
+            guard !card.isBlank else {
+                if !isNew {
+                    context.delete(card)
+                    context.saveOrReport()
+                }
+                return
+            }
+            if isNew {
+                context.insert(card)
+                if let newCardLanguage {
+                    let cards = (try? context.fetch(FetchDescriptor<WordCard>())) ?? []
+                    destination.placeInSection(newCardLanguage, cards: cards, existing: decks)
+                }
+            }
+            if destination.isValid { destination.apply(to: [card]) }
+        }
+        context.saveOrReport()
     }
 }
 
@@ -131,8 +146,12 @@ struct QuickWordSheet: View {
     @AppStorage("quickWordDeck") private var lastDeck = ""
 
     private var existing: WordCard? { cards.first { $0.hanzi == hanzi } }
-    private var decks: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
+    private var decks: [String] { DeckSummary.names(cards) }
     private var isChinese: Bool { language == .chinese }
+    /// Последний набор мог остаться от текста на другом языке: немецкому слову не место среди китайских.
+    private var isLastDeckSuitable: Bool {
+        decks.contains(lastDeck) && WordFolderStore.shared.language(deck: lastDeck, sample: hanzi) == language
+    }
 
     var body: some View {
         NavigationStack {
@@ -187,11 +206,9 @@ struct QuickWordSheet: View {
                         card.translation = translation
                         if card.example.isEmpty { card.example = example }
                         if card.note.isEmpty, !fullMeaning.isEmpty { card.note = fullMeaning }
-                        if existing == nil { context.insert(card) }
-                        if existing == nil || !destination.resolvedDeck.isEmpty { destination.apply(to: [card]) }
+                        let saved = destination.save(card, language: language, cards: cards, in: context)
                         lastDeck = destination.resolvedDeck
-                        context.saveOrReport()
-                        Haptics.success()
+                        if saved { Haptics.success() }
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -201,7 +218,7 @@ struct QuickWordSheet: View {
             .onAppear {
                 pinyin = existing?.pinyin ?? (isChinese ? Chinese.pinyin(for: hanzi) : "")
                 translation = existing?.translation ?? ""
-                destination = .of(deck: existing?.deck ?? (decks.contains(lastDeck) ? lastDeck : ""))
+                destination = .of(deck: existing?.deck ?? (isLastDeckSuitable ? lastDeck : ""))
             }
         }
         .presentationDetents([.medium, .large])

@@ -1,26 +1,41 @@
 import SwiftUI
+import SwiftData
+
+/// Набор, выбранный для слова.
+enum DeckChoice: Hashable {
+    /// «Без набора».
+    case loose
+    case existing(String)
+    /// Новый набор; имя вводят отдельно.
+    case new
+
+    /// Набор по имени из карточки: пустое имя — слово вне наборов.
+    init(name: String) { self = name.isEmpty ? .loose : .existing(name) }
+}
 
 /// Куда положить слово: папка и набор внутри неё. Папка хранит наборы, слово лежит в наборе,
 /// поэтому выбор папки без набора невозможен — для пустой папки предлагается новый набор с её именем.
 struct WordDestination: Equatable {
-    static let newDeckTag = "\u{1}new"
-
     var folderID: UUID?
-    /// Имя существующего набора, "" — «Без набора», `newDeckTag` — новый набор с именем `newDeck`.
-    var deck: String = ""
+    var deck: DeckChoice = .loose
+    /// Имя для `.new`.
     var newDeck: String = ""
 
     /// Итоговое имя набора.
     var resolvedDeck: String {
-        deck == Self.newDeckTag ? newDeck.trimmingCharacters(in: .whitespaces) : deck
+        switch deck {
+        case .loose: ""
+        case .existing(let name): name
+        case .new: newDeck.trimmingCharacters(in: .whitespaces)
+        }
     }
 
-    var isValid: Bool { deck != Self.newDeckTag || !resolvedDeck.isEmpty }
+    var isValid: Bool { deck != .new || !resolvedDeck.isEmpty }
 
     /// Текущее место набора `deck`.
     @MainActor
     static func of(deck: String) -> WordDestination {
-        WordDestination(folderID: WordFolderStore.shared.folder(of: deck)?.id, deck: deck)
+        WordDestination(folderID: WordFolderStore.shared.folder(of: deck)?.id, deck: DeckChoice(name: deck))
     }
 
     /// Папка без выбранного набора: первый её набор, а если их нет — новый набор с именем папки.
@@ -45,21 +60,24 @@ struct WordDestination: Equatable {
     @MainActor
     mutating func adjustDeck(existing decks: [String]) {
         let options = availableDecks(existing: decks)
-        guard deck != Self.newDeckTag, !options.contains(deck) else { return }
-        if folderID == nil {
-            deck = ""
-        } else if let first = options.first {
-            deck = first
+        if case .existing(let name) = deck, options.contains(name) { return }
+        guard deck != .new else { return }
+        guard let folderID else {
+            deck = .loose
+            return
+        }
+        if let first = options.first {
+            deck = .existing(first)
         } else {
-            deck = Self.newDeckTag
-            if newDeck.isEmpty { newDeck = WordFolderStore.shared.folder(id: folderID!)?.name ?? "" }
+            deck = .new
+            if newDeck.isEmpty { newDeck = WordFolderStore.shared.folder(id: folderID)?.name ?? "" }
         }
     }
 
     /// Место для нового слова раздела `language`, если папку не выбрали.
     @MainActor
     mutating func placeInSection(_ language: StudyLanguage, cards: [WordCard], existing decks: [String]) {
-        guard folderID == nil, deck.isEmpty || deck == Self.newDeckTag,
+        guard folderID == nil, deck == .loose || deck == .new,
               let folder = WordFolderStore.shared.requiredFolder(language, cards: cards) else { return }
         folderID = folder
         adjustDeck(existing: decks)
@@ -74,9 +92,20 @@ struct WordDestination: Equatable {
         let store = WordFolderStore.shared
         if let folderID {
             if store.folder(of: name)?.id != folderID { store.move(deck: name, to: folderID) }
-        } else if deck == Self.newDeckTag {
+        } else if deck == .new {
             store.move(deck: name, to: nil)
         }
+    }
+
+    /// Сохраняет слово, найденное в словаре или выделенное в книге. Новое слово попадает в раздел своего языка;
+    /// у слова, которое уже было, набор меняется, только если его выбрали.
+    @MainActor
+    mutating func save(_ card: WordCard, language: StudyLanguage, cards: [WordCard], in context: ModelContext) -> Bool {
+        let isNew = card.modelContext == nil
+        if isNew { context.insert(card) }
+        if isNew || card.deck.isEmpty { placeInSection(language, cards: cards, existing: DeckSummary.names(cards)) }
+        if isNew || !resolvedDeck.isEmpty { apply(to: [card]) }
+        return context.saveOrReport()
     }
 }
 
@@ -99,12 +128,12 @@ struct WordDestinationPicker: View {
             }
             row("Набор", systemImage: "rectangle.stack") {
                 Picker("Набор", selection: $destination.deck) {
-                    if destination.folderID == nil { Text("Без набора").tag("") }
-                    ForEach(destination.availableDecks(existing: decks), id: \.self) { Text($0).tag($0) }
-                    Text("Новый набор…").tag(WordDestination.newDeckTag)
+                    if destination.folderID == nil { Text("Без набора").tag(DeckChoice.loose) }
+                    ForEach(destination.availableDecks(existing: decks), id: \.self) { Text($0).tag(DeckChoice.existing($0)) }
+                    Text("Новый набор…").tag(DeckChoice.new)
                 }
             }
-            if destination.deck == WordDestination.newDeckTag {
+            if destination.deck == .new {
                 TextField("Название набора", text: $destination.newDeck)
                     .padding(12)
                     .background(Color.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

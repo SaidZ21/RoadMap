@@ -8,7 +8,6 @@ struct TextsView: View {
     var folderID: UUID?
     @Environment(\.modelContext) private var context
     @Query(sort: \StudyText.updatedAt, order: .reverse) private var allTexts: [StudyText]
-    @Query private var cards: [WordCard]
     @State private var created: StudyText?
     private var store: WordFolderStore { WordFolderStore.shared }
 
@@ -49,7 +48,7 @@ struct TextsView: View {
         .toolbar {
             Button(action: add) { Image(systemName: "plus") }.accessibilityLabel("Добавить текст")
         }
-        .navigationDestination(item: $created) { TextReaderView(text: $0, language: language) }
+        .navigationDestination(item: $created) { TextReaderView(text: $0, language: language, newTextFolder: folderID) }
         .onAppear {
             // Для скриншотов CI: `-wordsScreen text` сразу открывает первый текст.
             if UserDefaults.standard.string(forKey: "wordsScreen") == "text", created == nil { created = texts.first }
@@ -79,12 +78,7 @@ struct TextsView: View {
         }
     }
 
-    private func add() {
-        let text = StudyText()
-        context.insert(text)
-        if let folder = folderID ?? store.requiredFolder(language, cards: cards) { store.move(text: text.uid, to: folder) }
-        created = text
-    }
+    private func add() { created = StudyText() }
 }
 
 /// Пункты меню «положить текст в папку».
@@ -121,9 +115,13 @@ enum ReadingAid: String, CaseIterable, Identifiable {
 }
 
 /// Чтение текста по словам: пиньинь над иероглифами, нажатие на слово — перевод и добавление в карточки.
+///
+/// Новый текст экран получает ещё не записанным в базу и добавляет его сам, когда в нём что-то появилось.
 struct TextReaderView: View {
     @Bindable var text: StudyText
     let language: StudyLanguage
+    /// Папка, из которой создают новый текст.
+    var newTextFolder: UUID?
     @Environment(\.modelContext) private var context
     @Query private var cards: [WordCard]
     @AppStorage("textPinyin") private var aid = ReadingAid.all
@@ -134,9 +132,19 @@ struct TextReaderView: View {
     @State private var toTranslate: String?
     @State private var errorText: String?
 
+    /// Текст ещё не в базе. Это не то же, что `modelContext == nil`: так выглядит и текст, который уже стёрли.
+    @State private var isNew: Bool
+
     private struct PickedWord: Identifiable {
         let id = UUID()
         let text: String
+    }
+
+    init(text: StudyText, language: StudyLanguage, newTextFolder: UUID? = nil) {
+        _text = Bindable(text)
+        self.language = language
+        self.newTextFolder = newTextFolder
+        _isNew = State(initialValue: text.modelContext == nil)
     }
 
     var body: some View {
@@ -148,7 +156,7 @@ struct TextReaderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if !isEditing { readingMenu }
+                if !isEditing, !isNew { readingMenu }
                 Button(isEditing ? "Готово" : "Изменить", action: toggleEditing)
             }
         }
@@ -170,12 +178,31 @@ struct TextReaderView: View {
         .task(id: isEditing) { await annotate() }
         .onAppear { if text.body.isEmpty { isEditing = true } }
         .onDisappear {
-            if !text.isDeleted, text.title.isEmpty, text.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                WordFolderStore.shared.move(text: text.uid, to: nil)
-                context.delete(text)
-            }
-            context.saveOrReport()
+            guard isNew || text.modelContext != nil else { return }
+            if isBlank { remove() } else { save() }
         }
+    }
+
+    private var isBlank: Bool {
+        text.title.isEmpty && text.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func save() {
+        if isNew {
+            isNew = false
+            context.insert(text)
+            if let folder = newTextFolder ?? WordFolderStore.shared.requiredFolder(language, cards: cards) {
+                WordFolderStore.shared.move(text: text.uid, to: folder)
+            }
+        }
+        context.saveOrReport()
+    }
+
+    private func remove() {
+        guard !isNew else { return }
+        WordFolderStore.shared.move(text: text.uid, to: nil)
+        context.delete(text)
+        context.saveOrReport()
     }
 
     // MARK: Чтение
@@ -282,7 +309,7 @@ struct TextReaderView: View {
     private func toggleEditing() {
         isEditing.toggle()
         text.updatedAt = Date()
-        context.saveOrReport()
+        if !isBlank { save() }
     }
 }
 

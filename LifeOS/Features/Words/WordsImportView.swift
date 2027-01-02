@@ -20,7 +20,7 @@ struct WordsImportView: View {
     @State private var options = CardImportParser.Options()
     @State private var manualSeparators = false
     @State private var parsed: [CardImportParser.Card] = []
-    @State private var deckChoice = ""
+    @State private var deckChoice = DeckChoice.new
     @State private var newDeck = ""
     @State private var chosenFolder: UUID?
     @State private var autoPinyin = true
@@ -38,7 +38,7 @@ struct WordsImportView: View {
     """
 
     private var store: WordFolderStore { WordFolderStore.shared }
-    private var existingDecks: [String] { DeckSummary.make(existing).map(\.name).filter { !$0.isEmpty } }
+    private var existingDecks: [String] { DeckSummary.names(existing) }
     private var topics: [String] {
         var seen: [String] = []
         for card in parsed { if let topic = card.topic, !seen.contains(topic) { seen.append(topic) } }
@@ -46,7 +46,7 @@ struct WordsImportView: View {
     }
     private var mainDeck: String {
         if let targetDeck { return targetDeck }
-        if !deckChoice.isEmpty { return deckChoice }
+        if case .existing(let name) = deckChoice { return name }
         let typed = newDeck.trimmingCharacters(in: .whitespaces)
         return typed.isEmpty ? "Новый набор" : typed
     }
@@ -161,16 +161,15 @@ struct WordsImportView: View {
         }
     }
 
-    private func separatorRow<T: Identifiable & Equatable>(_ title: String, _ values: [T], _ selected: T,
-                                                           select: @escaping (T) -> Void) -> some View
-        where T: RawRepresentable, T.RawValue == String {
+    private func separatorRow<T: SeparatorChoice>(_ title: String, _ values: [T], _ selected: T,
+                                                  select: @escaping (T) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.medium))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(values) { value in
                         Button { select(value) } label: {
-                            Chip(title: Self.separatorTitle(value.rawValue), isSelected: value == selected, color: Brand.accent)
+                            Chip(title: value.title, isSelected: value == selected, color: Brand.accent)
                         }
                     }
                 }
@@ -179,22 +178,16 @@ struct WordsImportView: View {
         }
     }
 
-    private static func separatorTitle(_ raw: String) -> String {
-        if let value = CardImportParser.TermSeparator(rawValue: raw) { return value.title }
-        if let value = CardImportParser.CardSeparator(rawValue: raw) { return value.title }
-        return raw
-    }
-
     private var destinationSection: some View {
         Section {
             if let targetDeck {
                 LabeledContent("Набор", value: targetDeck.isEmpty ? "Без набора" : targetDeck)
             } else {
                 Picker("Набор", selection: $deckChoice) {
-                    Text("Новый набор").tag("")
-                    ForEach(existingDecks, id: \.self) { Text($0).tag($0) }
+                    Text("Новый набор").tag(DeckChoice.new)
+                    ForEach(existingDecks, id: \.self) { Text($0).tag(DeckChoice.existing($0)) }
                 }
-                if deckChoice.isEmpty {
+                if deckChoice == .new {
                     TextField("Название нового набора", text: $newDeck)
                 }
                 Picker("Папка", selection: $chosenFolder) {

@@ -22,6 +22,8 @@ struct SwipeCardsView: View {
     @State private var history: [Step] = []
     @State private var finished = false
     @State private var prepared = false
+    /// Карточка, которая сейчас улетает с экрана: на неё уже ответили, второе нажатие не засчитывается.
+    @State private var leaving: UUID?
 
     private struct Step {
         let card: WordCard
@@ -57,7 +59,7 @@ struct SwipeCardsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel("Закрыть")
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Закрыть")
                 }
                 ToolbarItem(placement: .topBarTrailing) { settings }
             }
@@ -183,44 +185,50 @@ struct SwipeCardsView: View {
         learning = []
         history = []
         finished = false
+        leaving = nil
         speak()
     }
 
     private func answer(known isKnown: Bool) {
-        guard let card = current else { return }
+        guard let card = current, leaving == nil else { return }
+        leaving = card.uid
         history.append(Step(card: card, wasKnown: isKnown, box: card.box, dueAt: card.dueAt,
                             reviews: card.reviews, lapses: card.lapses))
         card.answer(correct: isKnown)
         ReviewLog.add()
+        context.saveOrReport()
         if isKnown { known.append(card); Haptics.success() } else { learning.append(card); Haptics.tap() }
-        withAnimation(.easeIn(duration: 0.2)) { drag = CGSize(width: isKnown ? 600 : -600, height: 0) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            drag = .zero
-            flipped = false
-            withAnimation(.spring(duration: 0.35)) { index += 1 }
-            if index >= deck.count {
-                context.saveOrReport()
-                withAnimation(.spring(duration: 0.4)) { finished = true }
-            } else {
-                speak()
-            }
+        withAnimation(.easeIn(duration: 0.2)) {
+            drag = CGSize(width: isKnown ? 600 : -600, height: 0)
+        } completion: {
+            // За это время колоду могли начать заново.
+            if leaving == card.uid { showNext() }
+        }
+    }
+
+    private func showNext() {
+        leaving = nil
+        drag = .zero
+        flipped = false
+        withAnimation(.spring(duration: 0.35)) { index += 1 }
+        if index >= deck.count {
+            withAnimation(.spring(duration: 0.4)) { finished = true }
+        } else {
+            speak()
         }
     }
 
     private func undo() {
-        guard let step = history.popLast() else { return }
+        guard leaving == nil, let step = history.popLast() else { return }
         step.card.box = step.box
         step.card.dueAt = step.dueAt
         step.card.reviews = step.reviews
         step.card.lapses = step.lapses
+        ReviewLog.undo()
+        context.saveOrReport()
         if step.wasKnown { known.removeAll { $0 == step.card } } else { learning.removeAll { $0 == step.card } }
         flipped = false
         withAnimation(.spring(duration: 0.35)) { index = max(index - 1, 0) }
-    }
-
-    private func close() {
-        context.saveOrReport()
-        dismiss()
     }
 
     private func speak() {
