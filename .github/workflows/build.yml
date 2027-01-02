@@ -193,6 +193,7 @@ jobs:
           rm -f docs/screenshots/*.png
           shot() {
             xcrun simctl io "$UDID" screenshot "docs/screenshots/$1.png" > /dev/null
+            sips -Z 1800 -s format jpeg -s formatOptions 75 "docs/screenshots/$1.png" --out "$RUNNER_TEMP/$1.jpg" > /dev/null
             sips -Z 1100 "docs/screenshots/$1.png" > /dev/null
           }
           cpu() {
@@ -261,6 +262,14 @@ jobs:
           launch -startTab 2 -wordsScreen text; sleep 2; shot 16-text-dark
           echo "=== APP IS RUNNING, screenshots: ==="
           ls -la docs/screenshots
+
+      # Архив со снимками из облачной среды не скачать, а журнал читается: кладём снимки в него частями.
+      - name: Print screenshots into the log
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/*.jpg; do
+            [ -f "$f" ] && base64 -i "$f" | tr -d '\n' | fold -w 30000 | sed "s|^|SHOT $(basename "$f" .jpg) |"; echo
+          done
 
       - name: Print the text seen on screenshots
         if: always()
