@@ -56,6 +56,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > release.log 2>&1 || status=$?
           grep -E "error:" release.log | sed "s|$PWD/||" | sort -u | head -100 || true
           if [ "$status" -ne 0 ]; then tail -40 release.log; exit $status; fi
+          test -f build/Release-iphoneos/LifeOS.app/reader.js || { echo "::error::в сборке нет reader.js"; exit 1; }
           mkdir -p dist/Payload
           cp -R build/Release-iphoneos/LifeOS.app dist/Payload/
           (cd dist && zip -qry LifeOS.ipa Payload && rm -rf Payload)

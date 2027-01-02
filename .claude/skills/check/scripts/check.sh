@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Быстрая проверка без Mac: синтаксис Swift, скрипт читалки (JS), каталог книг.
+# Быстрая проверка без Mac: синтаксис Swift, скрипт читалки (JS), список настроек в копии, каталог книг.
 # Это не сборка: типы и API проверяет только Xcode в GitHub Actions.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -16,17 +16,19 @@ echo "== Swift: синтаксис"
 "$venv/bin/python" tools/check.py LifeOSTests || status=1
 "$venv/bin/python" tools/check.py LifeOSUITests || status=1
 
-echo "== Читалка: JavaScript внутри EPUBReader.swift"
-js="$(mktemp -d)/reader.js"
-python3 - "$js" <<'PY'
+echo "== Читалка: reader.js"
+node --check LifeOS/Resources/reader.js && echo "ok" || status=1
+
+echo "== Настройки: все @AppStorage есть в резервной копии"
+python3 - <<'PY' || status=1
 import pathlib, re, sys
-src = pathlib.Path("LifeOS/Features/Library/EPUBReader.swift").read_text(encoding="utf-8")
-m = re.search(r'let epubScript = #"""\n(.*?)\n"""#', src, re.S)
-if not m:
-    sys.exit("epubScript не найден: скрипт перенесли — обновите check.sh")
-pathlib.Path(sys.argv[1]).write_text(m.group(1), encoding="utf-8")
+code = "\n".join(p.read_text(encoding="utf-8") for p in pathlib.Path("LifeOS").rglob("*.swift"))
+backup = pathlib.Path("LifeOS/Core/Services/BackupService.swift").read_text(encoding="utf-8")
+missing = sorted(k for k in set(re.findall(r'@AppStorage\("([^"]+)"\)', code)) if f'"{k}"' not in backup)
+if missing:
+    sys.exit(f"нет в BackupSettings.keys: {missing}")
+print("ok")
 PY
-node --check "$js" && echo "ok" || status=1
 
 echo "== TopBooks.json"
 python3 - <<'PY' || status=1

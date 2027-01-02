@@ -69,6 +69,12 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: newBooks.appendingPathComponent(book.uid.uuidString + "/глава 1.html"), encoding: .utf8), "глава")
         XCTAssertEqual(try String(contentsOf: newAttachments.appendingPathComponent("a.txt"), encoding: .utf8), "файл")
 
+        // Повтор восстановления не трогает книгу, которая уже на месте, и не оставляет временных папок.
+        try Data("правка".utf8).write(to: newBooks.appendingPathComponent(book.uid.uuidString + "/глава 1.html"))
+        _ = try BackupService.unpack(zip, books: newBooks, attachments: newAttachments)
+        XCTAssertEqual(try String(contentsOf: newBooks.appendingPathComponent(book.uid.uuidString + "/глава 1.html"), encoding: .utf8), "правка")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: newBooks.path), [book.uid.uuidString])
+
         let target = try AppContainer.make(inMemory: true), targetWords = try wordsContainer()
         XCTAssertEqual(try read.insertMissing(into: target.mainContext, words: targetWords.mainContext), 17)
         var again = try BackupContents(target.mainContext, words: targetWords.mainContext, folders: folders, settings: Data("x".utf8))

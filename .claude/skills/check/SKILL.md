@@ -4,7 +4,7 @@ description: Проверить изменения Life OS перед комми
 ---
 
 1. Запусти `bash .claude/skills/check/scripts/check.sh`. Нужны python3, node и интернет для первой установки tree-sitter.
-2. Правил `epubScript` — проверь поведение: вынь скрипт во временный файл, внедри его в тестовую главу и прогони
+2. Правил `LifeOS/Resources/reader.js` — проверь поведение: внедри его в тестовую главу и прогони
    в Chromium через Playwright именно изменённый сценарий (листание, выделение, подсветка, место чтения).
 3. Правил модели или хранение — пройди `.claude/rules/data.md` по пунктам.
 4. Правил экран — запусти его сценарий: `gh api -X POST repos/saidz21/roadmap/actions/workflows/build.yml/dispatches
