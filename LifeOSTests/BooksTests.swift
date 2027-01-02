@@ -75,3 +75,29 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(book.status, .finished)
     }
 }
+
+final class ReaderTests: XCTestCase {
+    func testTopBooksAreRead() {
+        XCTAssertFalse(TopBook.all.isEmpty)
+        XCTAssertTrue(TopBook.all.contains(where: \.isFree))
+    }
+
+    func testScriptIsInBundle() {
+        XCTAssertTrue(EPUBReaderController.readerScript().contains("lifeosReport"))
+    }
+
+    func testPaceWords() {
+        let text = "Он сказал: 你好 🙂\nда"
+        let words = PaceTiming.words(in: text).map { (text as NSString).substring(with: $0) }
+        XCTAssertEqual(words, ["Он", "сказал:", "你", "好", "🙂", "да"])
+        XCTAssertTrue(PaceTiming.words(in: " \n").isEmpty)
+    }
+
+    func testWordPickTakesWordsNotSentences() {
+        XCTAssertEqual(WordPick(selection: " 学习 ")?.text, "学习")
+        XCTAssertEqual(WordPick(selection: "break the ice")?.text, "break the ice")
+        XCTAssertNil(WordPick(selection: " \n"))
+        XCTAssertNil(WordPick(selection: String(repeating: "学", count: 13)))
+        XCTAssertNil(WordPick(selection: String(repeating: "a", count: 41)))
+    }
+}

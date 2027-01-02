@@ -232,7 +232,10 @@ struct ReaderPanel: View {
                         }
                         .tint(.primary)
                         .swipeActions {
-                            Button("Удалить", role: .destructive) { context.delete(bookmark) }
+                            Button("Удалить", role: .destructive) {
+                                context.delete(bookmark)
+                                context.saveOrReport()
+                            }
                         }
                     }
                 default:

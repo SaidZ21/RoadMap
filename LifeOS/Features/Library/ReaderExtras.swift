@@ -2,14 +2,35 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+/// Что можно сделать с выделенным в книге текстом.
+enum ReaderAction {
+    case favorite, highlight, comment, word
+}
+
+/// Слово или короткая фраза, которую из книги добавляют в карточки.
+struct WordPick: Identifiable {
+    /// Длиннее — уже предложение: для иероглифов и для букв предел разный.
+    static let maxLength = 40
+    private static let maxHanzi = 12
+    static let hint = "Выделите одно слово или короткую фразу"
+
+    let id = UUID()
+    let text: String
+
+    init?(selection: String) {
+        text = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= (Chinese.containsHanzi(text) ? Self.maxHanzi : Self.maxLength) else { return nil }
+    }
+}
+
 /// Пункты, которые добавляются в системное меню выделенного текста в ридерах.
 enum ReaderMenu {
-    static func make(_ handler: @escaping (String) -> Void) -> UIMenu {
+    static func make(_ handler: @escaping (ReaderAction) -> Void) -> UIMenu {
         UIMenu(title: "", options: .displayInline, children: [
-            UIAction(title: "В избранное", image: UIImage(systemName: "star")) { _ in handler("favorite") },
-            UIAction(title: "Выделить", image: UIImage(systemName: "highlighter")) { _ in handler("highlight") },
-            UIAction(title: "Заметка", image: UIImage(systemName: "text.bubble")) { _ in handler("comment") },
-            UIAction(title: "В слова", image: UIImage(systemName: "character.book.closed")) { _ in handler("word") }
+            UIAction(title: "В избранное", image: UIImage(systemName: "star")) { _ in handler(.favorite) },
+            UIAction(title: "Выделить", image: UIImage(systemName: "highlighter")) { _ in handler(.highlight) },
+            UIAction(title: "Заметка", image: UIImage(systemName: "text.bubble")) { _ in handler(.comment) },
+            UIAction(title: "В слова", image: UIImage(systemName: "character.book.closed")) { _ in handler(.word) }
         ])
     }
 }
@@ -20,7 +41,7 @@ struct SelectionBar: View {
     let onQuote: () -> Void
     let onComment: () -> Void
     let onCopy: () -> Void
-    /// Показывается, когда выделен китайский текст.
+    /// Показывается, когда выделено слово или короткая фраза.
     var onWord: (() -> Void)?
 
     var body: some View {
@@ -121,8 +142,8 @@ struct ReadingGoalCard: View {
         let streak = ReadingStats.streak(sessions)
         HStack(spacing: 16) {
             ZStack {
-                ProgressRing(progress: Double(minutes) / Double(max(goal, 1)), color: Brand.coral, lineWidth: 7)
-                Image(systemName: "book.fill").foregroundStyle(Brand.coral)
+                ProgressRing(progress: Double(minutes) / Double(max(goal, 1)), color: Brand.sage, lineWidth: 7)
+                Image(systemName: "book.fill").foregroundStyle(Brand.sage)
             }
             .frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 3) {
@@ -216,6 +237,31 @@ struct QuoteShareCard: View {
     }
 }
 
+extension View {
+    /// Лист цитаты, из которого можно перейти к её месту в книге. Книга открывается, когда лист закрылся:
+    /// пока он на экране, iOS второй экран не покажет.
+    func quoteSheet(_ quote: Binding<Highlight?>, opensIn reading: Binding<ReaderRequest?>) -> some View {
+        modifier(QuoteSheet(quote: quote, reading: reading))
+    }
+}
+
+private struct QuoteSheet: ViewModifier {
+    @Binding var quote: Highlight?
+    @Binding var reading: ReaderRequest?
+    @State private var opening: ReaderRequest?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $quote) {
+            reading = opening
+            opening = nil
+        } content: { highlight in
+            QuoteDetailView(highlight: highlight) {
+                opening = highlight.book.map { ReaderRequest(book: $0, target: .highlight(highlight)) }
+            }
+        }
+    }
+}
+
 /// Экран цитаты: комментарий, переход к месту в книге, отправка картинкой.
 struct QuoteDetailView: View {
     @Bindable var highlight: Highlight
@@ -238,8 +284,8 @@ struct QuoteDetailView: View {
 
                     if highlight.book != nil {
                         Button {
-                            dismiss()
                             onOpenInBook()
+                            dismiss()
                         } label: {
                             Label("Открыть в книге", systemImage: "book")
                         }

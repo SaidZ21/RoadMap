@@ -15,11 +15,11 @@ struct AllWordsView: View {
     @State private var confirmDelete = false
 
     private var cards: [WordCard] { allCards.filter { !$0.isBlank && $0.language == language } }
-    private var allDecks: [String] { DeckSummary.make(allCards).map(\.name).filter { !$0.isEmpty } }
+    private var allDecks: [String] { DeckSummary.names(allCards) }
 
     var body: some View {
         let cards = cards
-        let decks = DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty }
+        let decks = DeckSummary.names(cards)
         let visible = WordSearch.filter(cards, query: search).filter { deck == nil || $0.deck == deck }
         List {
             if decks.count > 1 {

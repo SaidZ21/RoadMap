@@ -42,7 +42,7 @@ struct WordsView: View {
     private var folderStore: WordFolderStore { WordFolderStore.shared }
 
     private var cards: [WordCard] { allCards.filter { !$0.isBlank && $0.language == language } }
-    private var allDecks: [String] { DeckSummary.make(allCards).map(\.name).filter { !$0.isEmpty } }
+    private var allDecks: [String] { DeckSummary.names(allCards) }
     private var folders: [WordFolder] { folderStore.folders(language, cards: allCards) }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -56,7 +56,7 @@ struct WordsView: View {
             .navigationTitle("Слова")
             .toolbar { addMenu }
             .sheet(item: $editing) { card in
-                NavigationStack { CardEditorView(card: card, decks: allDecks, initialFolder: card.isBlank ? folderForNew : nil, newCardLanguage: language) }
+                NavigationStack { CardEditorView(card: card, decks: allDecks, initialFolder: card.modelContext == nil ? folderForNew : nil, newCardLanguage: language) }
             }
             .fullScreenCover(item: $training) { mode in
                 TrainingView(mode: mode, cards: trainingSession(cards))
@@ -84,9 +84,7 @@ struct WordsView: View {
             Button("Добавить списком", systemImage: "text.badge.plus", action: startImport)
             Button("Одно слово", systemImage: "plus") {
                 folderForNew = folderStore.sectionFolder(language, cards: allCards)
-                let card = WordCard()
-                context.insert(card)
-                editing = card
+                editing = WordCard()
             }
             Button("Новая папка", systemImage: "folder.badge.plus") { newFolder = true }
         } label: {

@@ -25,6 +25,11 @@ struct DeckSummary: Identifiable, Hashable {
     }
 }
 
+extension DeckSummary {
+    /// Имена всех наборов, в которых есть слова.
+    static func names(_ cards: [WordCard]) -> [String] { make(cards).map(\.name).filter { !$0.isEmpty } }
+}
+
 /// До 20 карточек: сначала те, что пора повторить, затем остальные невыученные.
 func trainingSession(_ pool: [WordCard]) -> [WordCard] {
     let usable = pool.filter { !$0.isBlank }
@@ -146,6 +151,7 @@ struct DeckDetailView: View {
     private var cards: [WordCard] { allCards.filter { $0.deck == name && !$0.isBlank } }
     private var summary: DeckSummary { DeckSummary.make(cards).first ?? DeckSummary(name: name, total: 0, learned: 0, learning: 0) }
     private var title: String { name.isEmpty ? "Без набора" : name }
+    private var language: StudyLanguage { folders.language(deck: name, sample: cards.first?.hanzi ?? "") }
 
     var body: some View {
         List {
@@ -175,7 +181,7 @@ struct DeckDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { menu }
         .sheet(item: $editing) { card in
-            NavigationStack { CardEditorView(card: card, decks: DeckSummary.make(allCards).map(\.name).filter { !$0.isEmpty }) }
+            NavigationStack { CardEditorView(card: card, decks: DeckSummary.names(allCards), newCardLanguage: language) }
         }
         .sheet(isPresented: $importing) { WordsImportView(targetDeck: name) }
         .fullScreenCover(item: $swipe) { session in
@@ -281,7 +287,7 @@ struct DeckDetailView: View {
             }
             HStack(spacing: 10) {
                 small("Выбор", "square.grid.2x2") { training = .choice }
-                small(TrainingMode.typing.title(WordFolderStore.shared.language(deck: name, sample: cards.first?.hanzi ?? "")), "keyboard") { training = .typing }
+                small(TrainingMode.typing.title(language), "keyboard") { training = .typing }
                 small("Списком", "text.badge.plus") { importing = true }
                 small("Слово", "plus") { addWord() }
             }
@@ -331,9 +337,7 @@ struct DeckDetailView: View {
     }
 
     private func addWord() {
-        let card = WordCard(deck: name)
-        context.insert(card)
-        editing = card
+        editing = WordCard(deck: name)
     }
 
     private func requestRename() {
@@ -389,7 +393,7 @@ struct WordFolderDetailView: View {
         store.folder(id: folderID).map { store.language(of: $0, cards: cards) } ?? .chinese
     }
 
-    private var allDeckNames: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
+    private var allDeckNames: [String] { DeckSummary.names(cards) }
 
     var body: some View {
         let folder = store.folder(id: folderID)
@@ -486,7 +490,7 @@ struct WordFolderDetailView: View {
         .navigationDestination(item: $openDeck) { DeckDetailView(deckName: $0) }
         .sheet(item: $newCard) { card in
             NavigationStack {
-                CardEditorView(card: card, decks: DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty }, initialFolder: folderID, newCardLanguage: language)
+                CardEditorView(card: card, decks: DeckSummary.names(cards), initialFolder: folderID, newCardLanguage: language)
             }
         }
         .sheet(isPresented: $editing) { WordFolderEditor(folder: folder, language: language) }
@@ -497,7 +501,9 @@ struct WordFolderDetailView: View {
                 dismiss()
             }
         } message: {
-            Text("Наборы и слова останутся в разделе «Слова».")
+            Text(language.isDetectable
+                 ? "Наборы и слова останутся в разделе «Слова»."
+                 : "Наборы и слова останутся, но окажутся в разделе «Английский»: язык слов с латиницей приложение узнаёт по папке.")
         }
     }
 }
@@ -529,9 +535,7 @@ extension WordFolderDetailView {
     }
 
     fileprivate func addWord() {
-        let card = WordCard()
-        context.insert(card)
-        newCard = card
+        newCard = WordCard()
     }
 }
 

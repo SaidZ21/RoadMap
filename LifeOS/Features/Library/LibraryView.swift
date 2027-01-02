@@ -15,7 +15,9 @@ struct LibraryView: View {
     @State private var reading: ReaderRequest?
     @State private var showFreeSearch = false
     @State private var showTopBooks = false
+    #if DEBUG
     @State private var showAuthor = false
+    #endif
     @State private var quoteDetail: Highlight?
     @State private var deleting: Book?
 
@@ -107,18 +109,11 @@ struct LibraryView: View {
                 Button("Удалить", role: .destructive) { if let deleting { DataService.delete(deleting, context) } }
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
-            .sheet(item: $quoteDetail) { quote in
-                QuoteDetailView(highlight: quote) {
-                    guard let book = quote.book else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        reading = ReaderRequest(book: book, target: .highlight(quote))
-                    }
-                }
-            }
+            .quoteSheet($quoteDetail, opensIn: $reading)
             .navigationDestination(isPresented: $showFreeSearch) { FreeBooksView() }
-            .navigationDestination(isPresented: $showAuthor) { AuthorBooksView(author: AuthorShelf.all[0].authors[6]) }
             .navigationDestination(isPresented: $showTopBooks) { TopBooksView() }
             #if DEBUG
+            .navigationDestination(isPresented: $showAuthor) { AuthorBooksView(author: AuthorShelf.all[0].authors[6]) }
             .task {
                 // Для автоматических скриншотов: `-startScreen topBooks` сразу открывает подборку.
                 if UserDefaults.standard.string(forKey: "startScreen") == "topBooks" { showTopBooks = true }
@@ -290,7 +285,7 @@ struct ContinueReadingCard: View {
                 }
                 Image(systemName: "play.fill")
                     .font(.headline)
-                    .foregroundStyle(Brand.purple)
+                    .foregroundStyle(Brand.accent)
                     .frame(width: 44, height: 44)
                     .background(.white, in: Circle())
             }
@@ -397,7 +392,10 @@ struct BookDetailView: View {
                         }
                         .tint(.primary)
                         .swipeActions {
-                            Button("Удалить", role: .destructive) { context.delete(bookmark) }
+                            Button("Удалить", role: .destructive) {
+                                context.delete(bookmark)
+                                context.saveOrReport()
+                            }
                         }
                     }
                 }

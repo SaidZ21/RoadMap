@@ -675,6 +675,7 @@ struct MatchGameView: View {
     @State private var result: Double?
     @State private var prepared = false
 
+    private var playable: [WordCard] { MatchDeal.playable(cards) }
     private var recordKey: String { MatchRecord.key(title) }
     private var best: Double? {
         let value = UserDefaults.standard.double(forKey: recordKey)
@@ -719,7 +720,7 @@ struct MatchGameView: View {
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let best { Label("Рекорд: \(format(best))", systemImage: "trophy.fill").foregroundStyle(Brand.accent) }
             Spacer()
-            Button("Начать", action: start).buttonStyle(GradientButtonStyle()).disabled(cards.filter { !$0.isBlank }.count < 2)
+            Button("Начать", action: start).buttonStyle(GradientButtonStyle()).disabled(playable.count < 2)
         }
     }
 
@@ -782,7 +783,7 @@ struct MatchGameView: View {
     }
 
     private func start() {
-        let chosen = cards.filter { !$0.isBlank && !$0.translation.isEmpty }.shuffled().prefix(6)
+        let chosen = playable.shuffled().prefix(6)
         tiles = chosen.flatMap { card in
             [Tile(pair: card.uid, text: card.hanzi, isWord: true), Tile(pair: card.uid, text: card.translation, isWord: false)]
         }
@@ -823,6 +824,21 @@ struct MatchGameView: View {
 
     private func format(_ seconds: Double) -> String {
         String(format: "%.1f с", seconds)
+    }
+}
+
+enum MatchDeal {
+    /// Слова, у которых пара однозначна: из двух плиток с одинаковым переводом верной оказалась бы только одна,
+    /// и правильный ответ засчитывался бы как ошибка.
+    static func playable(_ cards: [WordCard]) -> [WordCard] {
+        var words = Set<String>(), translations = Set<String>()
+        return cards.filter { card in
+            guard !card.hanzi.isEmpty, !card.translation.isEmpty, !words.contains(card.hanzi),
+                  !translations.contains(card.translation) else { return false }
+            words.insert(card.hanzi)
+            translations.insert(card.translation)
+            return true
+        }
     }
 }
 

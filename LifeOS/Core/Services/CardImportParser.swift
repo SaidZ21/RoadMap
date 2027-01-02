@@ -1,9 +1,14 @@
 import Foundation
 
+/// Вариант разделителя, который выбирают в окне импорта.
+protocol SeparatorChoice: Identifiable, Equatable {
+    var title: String { get }
+}
+
 /// Разбор вставленного текста в карточки, как «Импорт» в Quizlet.
 /// Чистая логика без интерфейса: строка `# Тема` начинает новую тему (новый набор).
 enum CardImportParser {
-    enum TermSeparator: String, CaseIterable, Identifiable, Sendable {
+    enum TermSeparator: String, CaseIterable, SeparatorChoice, Sendable {
         case tab, dash, colon, equals, comma, custom
         var id: String { rawValue }
         var title: String {
@@ -18,7 +23,7 @@ enum CardImportParser {
         }
     }
 
-    enum CardSeparator: String, CaseIterable, Identifiable, Sendable {
+    enum CardSeparator: String, CaseIterable, SeparatorChoice, Sendable {
         case newline, semicolon, custom
         var id: String { rawValue }
         var title: String {

@@ -21,7 +21,6 @@ enum NotificationService {
         let title: String
         let body: String
         let components: DateComponents
-        let repeats: Bool
         let sortDate: Date
     }
 
@@ -37,7 +36,7 @@ enum NotificationService {
                 content.title = item.title
                 content.body = item.body
                 content.sound = .default
-                let trigger = UNCalendarNotificationTrigger(dateMatching: item.components, repeats: item.repeats)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: item.components, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
             }
         }
@@ -55,7 +54,7 @@ enum NotificationService {
             oneOff.append(Planned(id: "task-\(task.uid.uuidString)", title: task.title,
                                   body: task.contextTitle.isEmpty ? "Задача" : task.contextTitle,
                                   components: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire),
-                                  repeats: false, sortDate: fire))
+                                  sortDate: fire))
         }
 
         oneOff.sort { $0.sortDate < $1.sortDate }

@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import LifeOS
 
 @MainActor
@@ -17,11 +18,19 @@ final class WordFolderTests: XCTestCase {
         XCTAssertEqual(store.folders.first?.textIDs, [])
     }
 
-    func testBrokenFileIsNotOverwritten() throws {
+    /// Испорченный файл остаётся рядом, а новые папки снова сохраняются.
+    func testBrokenFileIsSetAside() throws {
         let (store, url) = try store("не json")
-        store.upsert(WordFolder(name: "Новая"))
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "не json")
         SaveReporter.shared.message = nil
+        store.upsert(WordFolder(name: "Новая"))
+        XCTAssertEqual(WordFolderStore(url: url).folders.map(\.name), ["Новая"])
+
+        let name = url.deletingPathExtension().lastPathComponent
+        let directory = url.deletingLastPathComponent()
+        let broken = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(name + ".broken-") }
+        addTeardownBlock { for file in broken { try? FileManager.default.removeItem(at: file) } }
+        XCTAssertEqual(try broken.map { try String(contentsOf: $0, encoding: .utf8) }, ["не json"])
     }
 
     func testRenameIntoExistingDeckLeavesOneEntry() throws {
@@ -91,5 +100,64 @@ final class TextTests: XCTestCase {
         XCTAssertEqual(entry.phonetic, "/ɹʌn/")
         XCTAssertEqual(entry.summary, "verb: To move fast.")
         XCTAssertEqual(entry.examples, ["Run!"])
+    }
+}
+
+@MainActor
+final class WordDestinationTests: XCTestCase {
+    private var container: ModelContainer!
+
+    override func setUp() async throws {
+        let schema = Schema(versionedSchema: WordsSchemaV1.self)
+        container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration("WordDestinationTest", schema: schema, isStoredInMemoryOnly: true),
+        ])
+    }
+
+    func testDeckChoice() {
+        XCTAssertEqual(DeckChoice(name: ""), .loose)
+        XCTAssertEqual(DeckChoice(name: "Урок"), .existing("Урок"))
+        var destination = WordDestination(deck: .new, newDeck: "  ")
+        XCTAssertFalse(destination.isValid)
+        destination.newDeck = " Урок 2 "
+        XCTAssertEqual(destination.resolvedDeck, "Урок 2")
+    }
+
+    func testNewWordIsInsertedIntoChosenDeck() throws {
+        let card = WordCard(hanzi: "学习", translation: "учиться")
+        var destination = WordDestination(deck: .existing("Урок"))
+        XCTAssertTrue(destination.save(card, language: .chinese, cards: [], in: container.mainContext))
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<WordCard>()).map(\.deck), ["Урок"])
+    }
+
+    /// Слово уже лежит в наборе, а новый набор не выбрали: оно остаётся на месте.
+    func testKnownWordKeepsItsDeck() throws {
+        let card = WordCard(hanzi: "学习", deck: "Урок")
+        container.mainContext.insert(card)
+        var destination = WordDestination()
+        XCTAssertTrue(destination.save(card, language: .chinese, cards: [card], in: container.mainContext))
+        XCTAssertEqual(card.deck, "Урок")
+    }
+
+    /// Немецкое слово не узнать по буквам: без папки оно попало бы в раздел «Английский».
+    func testGermanWordGoesToGermanFolder() throws {
+        let store = WordFolderStore.shared
+        let folder = WordFolder(name: "Немецкий для теста", language: .german)
+        store.upsert(folder)
+        defer { store.delete(folder.id) }
+        let card = WordCard(hanzi: "Haus", translation: "дом")
+        var destination = WordDestination()
+        XCTAssertTrue(destination.save(card, language: .german, cards: [], in: container.mainContext))
+        XCTAssertEqual(card.language, .german)
+    }
+}
+
+@MainActor
+final class MatchDealTests: XCTestCase {
+    func testOnlyUnambiguousPairsArePlayed() {
+        let cards = [WordCard(hanzi: "大", translation: "большой"), WordCard(hanzi: "巨", translation: "большой"),
+                     WordCard(hanzi: "大", translation: "крупный"), WordCard(hanzi: "小", translation: "маленький"),
+                     WordCard(hanzi: "无", translation: "")]
+        XCTAssertEqual(MatchDeal.playable(cards).map(\.hanzi), ["大", "小"])
     }
 }

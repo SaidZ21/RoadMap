@@ -165,23 +165,28 @@ enum FreeLibrary {
     /// Корень со своими главами (части романа и т. п.) выгружается целиком.
     /// Подстраницы известны из поиска; если их не было, запрашиваются отдельно (с повторами — источник
     /// ограничивает частоту, а без этого списка вместо книги скачалось бы одно оглавление редакций).
-    private static func exportPage(_ hit: FreeBookHit) async -> String {
-        let root = hit.key
-        var children = hit.children
-        if children.isEmpty, let language = hit.source.wikiLanguage {
-            for attempt in 0..<3 {
-                if let pages = try? await wikiSearch(language, "title", root + "/", limit: 100) {
-                    children = Set(pages.compactMap { item -> String? in
-                        guard item.title.hasPrefix(root + "/") else { return nil }
-                        return String(item.title.dropFirst(root.count + 1).split(separator: "/").first ?? "")
-                    })
-                    break
-                }
-                if attempt < 2 { try? await Task.sleep(for: .seconds(3)) }
+    private static func exportPage(_ hit: FreeBookHit) async throws -> String {
+        let children = hit.children.isEmpty ? try await subpages(hit) : hit.children
+        guard let edition = WikisourceTitles.bestEdition(children) else { return hit.key }
+        return hit.key + "/" + edition
+    }
+
+    /// Подстраницы первого уровня. Если список так и не пришёл, это ошибка: у книги с несколькими редакциями
+    /// вместо текста скачалось бы одно оглавление.
+    private static func subpages(_ hit: FreeBookHit) async throws -> Set<String> {
+        guard let language = hit.source.wikiLanguage else { return [] }
+        let prefix = hit.key + "/"
+        var attempt = 1
+        while true {
+            do {
+                let pages = try await wikiSearch(language, "title", prefix, limit: 100)
+                return Set(pages.filter { $0.title.hasPrefix(prefix) }
+                    .compactMap { $0.title.dropFirst(prefix.count).split(separator: "/").first.map(String.init) })
+            } catch where attempt < 3 {
+                attempt += 1
+                try await Task.sleep(for: .seconds(3))
             }
         }
-        guard let edition = WikisourceTitles.bestEdition(children) else { return root }
-        return root + "/" + edition
     }
 
     // MARK: Project Gutenberg
@@ -240,7 +245,7 @@ enum FreeLibrary {
         let url: URL
         switch hit.source {
         case .wikisourceRu, .wikisourceZh:
-            let page = await exportPage(hit)
+            let page = try await exportPage(hit)
             var components = URLComponents(string: "https://ws-export.wmcloud.org/")
             components?.queryItems = [URLQueryItem(name: "lang", value: hit.source.wikiLanguage),
                                       URLQueryItem(name: "format", value: "epub"),

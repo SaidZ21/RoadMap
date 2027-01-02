@@ -11,6 +11,8 @@ struct BKRSSearchView: View {
 
     @State private var query = ""
     @State private var phase: Phase = .idle
+    /// Новый запрос отменяет прежний: иначе запоздавший ответ показал бы чужую статью.
+    @State private var searching: Task<Void, Never>?
     @State private var translation = ""
     @State private var destination = WordDestination()
     @State private var addedWord: String?
@@ -30,7 +32,7 @@ struct BKRSSearchView: View {
         case failed(String)
     }
 
-    private var decks: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
+    private var decks: [String] { DeckSummary.names(cards) }
 
     var body: some View {
         NavigationStack {
@@ -318,9 +320,12 @@ struct BKRSSearchView: View {
         example = ""
         SearchHistory.add(trimmed)
         history = SearchHistory.items
-        Task {
+        searching?.cancel()
+        searching = Task {
             do {
-                switch try await BKRSService.search(trimmed) {
+                let result = try await BKRSService.search(trimmed)
+                guard !Task.isCancelled else { return }
+                switch result {
                 case .found(let entry, let related):
                     translation = entry.isChinese ? DictionaryText.short(entry.meaningText) : ""
                     phase = .found(entry, related: related)
@@ -337,6 +342,7 @@ struct BKRSSearchView: View {
                     phase = .notFound(related: related)
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 phase = .failed(error.localizedDescription)
             }
         }
@@ -348,10 +354,9 @@ struct BKRSSearchView: View {
         card.translation = translation.trimmingCharacters(in: .whitespacesAndNewlines)
         if !example.isEmpty { card.example = example }
         if card.note.isEmpty { card.note = entry.meaningText }
-        if existing == nil { context.insert(card) }
-        if existing == nil || !chosenDeck.isEmpty { destination.apply(to: [card]) }
+        let saved = destination.save(card, language: .chinese, cards: cards, in: context)
         lastDeck = chosenDeck
-        context.saveOrReport()
+        guard saved else { return }
         addedWord = entry.headword
         Haptics.success()
     }

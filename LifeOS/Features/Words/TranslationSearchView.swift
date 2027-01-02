@@ -20,7 +20,7 @@ struct TranslationSearchView: View {
     @State private var added = false
     @FocusState private var focused: Bool
 
-    private var decks: [String] { DeckSummary.make(cards).map(\.name).filter { !$0.isEmpty } }
+    private var decks: [String] { DeckSummary.names(cards) }
     private var existing: WordCard? { cards.first { $0.hanzi.localizedCaseInsensitiveCompare(word) == .orderedSame } }
 
     var body: some View {
@@ -136,10 +136,7 @@ struct TranslationSearchView: View {
         card.translation = translation.trimmingCharacters(in: .whitespacesAndNewlines)
         if card.example.isEmpty { card.example = entry?.examples.first ?? "" }
         if card.note.isEmpty { card.note = entry?.summary ?? "" }
-        if existing == nil { context.insert(card) }
-        if existing == nil || card.deck.isEmpty { destination.placeInSection(language, cards: cards, existing: decks) }
-        destination.apply(to: [card])
-        added = context.saveOrReport()
+        added = destination.save(card, language: language, cards: cards, in: context)
         if added { Haptics.success() }
     }
 }

@@ -104,6 +104,16 @@ enum BookImporter {
         url.deletingPathExtension().lastPathComponent
     }
 
+    /// Обложка из содержимого книги. Возвращает имя файла; пустое — книга обойдётся нарисованной обложкой.
+    private static func copyCover(_ path: String?, from content: URL, to directory: URL) -> String {
+        guard let path else { return "" }
+        let ext = (path as NSString).pathExtension
+        let name = "cover." + (ext.isEmpty ? "jpg" : ext)
+        let copied: Void? = try? FileManager.default.copyItem(at: content.appendingPathComponent(path),
+                                                              to: directory.appendingPathComponent(name))
+        return copied == nil ? "" : name
+    }
+
     private static func importPDF(_ source: URL, uid: UUID, directory: URL) throws -> ImportedBook {
         let target = directory.appendingPathComponent("book.pdf")
         try FileManager.default.copyItem(at: source, to: target)
@@ -121,8 +131,8 @@ enum BookImporter {
             let scale = 600 / max(bounds.width, bounds.height, 1)
             let size = CGSize(width: max(bounds.width * scale, 1), height: max(bounds.height * scale, 1))
             if let jpeg = page.thumbnail(of: size, for: .mediaBox).jpegData(compressionQuality: 0.8) {
-                try? jpeg.write(to: directory.appendingPathComponent("cover.jpg"))
-                coverName = "cover.jpg"
+                let name = "cover.jpg"
+                if (try? jpeg.write(to: directory.appendingPathComponent(name))) != nil { coverName = name }
             }
         }
         return ImportedBook(uid: uid, title: title.isEmpty ? fallbackTitle(source) : title, author: author,
@@ -135,16 +145,9 @@ enum BookImporter {
         let info = try EPUBParser.parse(root: content)
         try JSONEncoder().encode(info.manifest).write(to: directory.appendingPathComponent("manifest.json"))
 
-        var coverName = ""
-        if let path = info.coverPath {
-            let ext = (path as NSString).pathExtension
-            let name = "cover." + (ext.isEmpty ? "jpg" : ext)
-            if (try? FileManager.default.copyItem(at: content.appendingPathComponent(path), to: directory.appendingPathComponent(name))) != nil {
-                coverName = name
-            }
-        }
         return ImportedBook(uid: uid, title: info.title.isEmpty ? fallbackTitle(source) : info.title, author: info.author,
-                            format: .epub, fileName: "", coverName: coverName, pageCount: info.manifest.spine.count)
+                            format: .epub, fileName: "", coverName: copyCover(info.coverPath, from: content, to: directory),
+                            pageCount: info.manifest.spine.count)
     }
 
     /// Форматы, которые преобразуются в главы HTML для текстовой читалки (см. BookConverter).
@@ -169,16 +172,9 @@ enum BookImporter {
         }
         try JSONEncoder().encode(book.manifest).write(to: directory.appendingPathComponent("manifest.json"))
 
-        var coverName = ""
-        if let path = book.coverPath {
-            let ext = (path as NSString).pathExtension
-            let name = "cover." + (ext.isEmpty ? "jpg" : ext)
-            if (try? FileManager.default.copyItem(at: content.appendingPathComponent(path), to: directory.appendingPathComponent(name))) != nil {
-                coverName = name
-            }
-        }
         return ImportedBook(uid: uid, title: book.title, author: book.author, format: format, fileName: "",
-                            coverName: coverName, pageCount: book.manifest.spine.count)
+                            coverName: copyCover(book.coverPath, from: content, to: directory),
+                            pageCount: book.manifest.spine.count)
     }
 
     /// FB2 или FB2 внутри ZIP (.fb2.zip, .fbz) — берётся самый большой файл .fb2 архива.

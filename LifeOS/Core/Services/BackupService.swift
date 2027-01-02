@@ -7,6 +7,7 @@ enum BackupSettings {
         "appearance", "notificationsEnabled", "readingGoalMinutes", "epubFontScale", "epubTheme", "readerPaged", "readerHintSeen",
         "swipeAutoSpeak", "swipePinyinOnFront", "swipeShuffle", "swipeTranslationFirst",
         "paceSpeed", "paceColor", "paceBaseWPM", "paceRememberPlace", "dictionaryHistory", "quickWordDeck", "studyLanguage", "textPinyin",
+        "textSize",
     ]
     private static let prefixes = ["gameReviews-", "matchBest.", "paceMark.", "pdfTextMode-"]
 
@@ -125,12 +126,20 @@ enum BackupService {
         for (name, directory) in [("Books/", books), ("Attachments/", attachments)] {
             // Проверяется верхний уровень: папка книги целиком или файл вложения целиком.
             let present = Set((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            // Сначала всё распаковывается рядом, потом переносится целыми книгами: прерванное восстановление
+            // не должно оставить половину книги, которую следующая попытка сочтёт готовой.
+            let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: directory, create: true)
+            defer { try? fm.removeItem(at: staging) }
             for entry in archive.entries where !entry.isDirectory && entry.path.hasPrefix(prefix + name) {
                 guard let path = ZipArchive.safePath(String(entry.path.dropFirst((prefix + name).count))),
                       let top = path.split(separator: "/").first, !present.contains(String(top)) else { continue }
-                let target = directory.appendingPathComponent(path)
+                let target = staging.appendingPathComponent(path)
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try archive.extract(entry).write(to: target, options: .atomic)
+            }
+            for item in try fm.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil) {
+                try fm.moveItem(at: item, to: directory.appendingPathComponent(item.lastPathComponent))
             }
         }
         return contents

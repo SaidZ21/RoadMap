@@ -23,6 +23,7 @@ enum Palette {
     }
 
     static let highlightKeys = ["yellow", "green", "blue", "pink", "purple"]
+    static let defaultHighlight = "yellow"
 
     /// Цвет выделения в формате CSS для EPUB.
     static func highlightCSS(_ key: String) -> String {
@@ -79,10 +80,6 @@ enum Brand {
     static let ink = Color.dynamic(light: UIColor(red: 0.176, green: 0.153, blue: 0.133, alpha: 1),
                                    dark: UIColor(red: 0.215, green: 0.198, blue: 0.176, alpha: 1))
     static let cream = Color(red: 0.98, green: 0.96, blue: 0.92)
-    // Прежние имена оставлены, чтобы экраны использовали новую палитру без правок.
-    static let violet = accent
-    static let purple = accent
-    static let coral = sage
     static let gradient = LinearGradient(colors: [ink, ink], startPoint: .top, endPoint: .bottom)
 }
 

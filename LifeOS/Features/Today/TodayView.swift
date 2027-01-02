@@ -77,14 +77,7 @@ struct TodayView: View {
                 }
             }
             .fullScreenCover(item: $reading) { ReaderView(request: $0) }
-            .sheet(item: $quoteDetail) { quote in
-                QuoteDetailView(highlight: quote) {
-                    guard let book = quote.book else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        reading = ReaderRequest(book: book, target: .highlight(quote))
-                    }
-                }
-            }
+            .quoteSheet($quoteDetail, opensIn: $reading)
             .onAppear { now = Date() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in now = Date() }
         }
@@ -211,10 +204,6 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle("Задачи")
             VStack(spacing: 12) {
-                if todayTasks.isEmpty {
-                    Text("На сегодня задач нет").font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
                 ForEach(todayTasks) { task in
                     TaskRow(task: task, showContext: true) { sheet = .task(task) }
                 }

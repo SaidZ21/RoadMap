@@ -130,21 +130,12 @@ struct FavoritesView: View {
         .sheet(item: $creating) { note in
             NavigationStack { NoteEditorView(note: note, isModal: true) }
         }
-        .sheet(item: $detail) { highlight in
-            QuoteDetailView(highlight: highlight) { open(highlight, delayed: true) }
-        }
+        .quoteSheet($detail, opensIn: $reading)
         .fullScreenCover(item: $reading) { ReaderView(request: $0) }
     }
 
-    private func open(_ highlight: Highlight, delayed: Bool = false) {
-        guard let book = highlight.book else { return }
-        let request = ReaderRequest(book: book, target: .highlight(highlight))
-        if delayed {
-            // Ридер открывается после того, как закроется лист с цитатой.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { reading = request }
-        } else {
-            reading = request
-        }
+    private func open(_ highlight: Highlight) {
+        reading = highlight.book.map { ReaderRequest(book: $0, target: .highlight(highlight)) }
     }
 
     private func create(_ kind: NoteKind) {

@@ -197,16 +197,14 @@ struct TrainingView: View {
         typed = ""
         guard let card = current else { return }
         if effectiveMode == .choice {
-            let others = Array(Set(cards.map(\.translation).filter { !$0.isEmpty && $0 != card.translation })).shuffled().prefix(3)
-            options = (Array(others) + [card.translation]).shuffled()
+            options = AnswerCheck.options(for: card, from: cards)
         }
         typing = effectiveMode == .typing
     }
 
     private func answer(_ card: WordCard, correct: Bool) {
-        card.answer(correct: correct)
+        AnswerCheck.record(card, correct: correct)
         if correct { correctCount += 1 }
-        ReviewLog.add()
         context.saveOrReport()
         withAnimation { index += 1 }
         prepare()

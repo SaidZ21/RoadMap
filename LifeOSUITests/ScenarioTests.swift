@@ -716,6 +716,19 @@ final class ScenarioTests: XCTestCase {
         expect("Глава 1")
     }
 
+    /// Листание ведёт скрипт читалки: без его событий книга открывается, но страницы не переворачиваются.
+    func testSwipeTurnsPage() {
+        start(tab: 1, ["-startBook", "epub"])
+        func page(_ number: Int) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Стр. \(number) из")).firstMatch
+        }
+        XCTAssertTrue(page(1).waitForExistence(timeout: 15), "книга не открылась")
+        app.webViews.firstMatch.swipeLeft()
+        XCTAssertTrue(page(2).waitForExistence(timeout: 5), "страница не перевернулась")
+        app.webViews.firstMatch.swipeRight()
+        XCTAssertTrue(page(1).waitForExistence(timeout: 5), "страница не вернулась")
+    }
+
     func testHighlightFromSelection() {
         for (format, close) in [("epub", true), ("pdf", false)] {
             start(tab: 1, ["-startBook", format, "-demoSelect", "YES"])
