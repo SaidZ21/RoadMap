@@ -21,8 +21,13 @@ struct ReadingLog: Codable {
         return log
     }
 
+    @MainActor
     func save(_ directory: URL) {
-        try? JSONEncoder().encode(self).write(to: Self.url(directory), options: .atomic)
+        do {
+            try JSONEncoder().encode(self).write(to: Self.url(directory), options: .atomic)
+        } catch {
+            SaveReporter.shared.report(error, "Прочитанные страницы не записались")
+        }
     }
 
     func chapter(_ index: Int) -> Chapter { chapters[String(index)] ?? Chapter() }

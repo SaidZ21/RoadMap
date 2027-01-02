@@ -73,8 +73,7 @@ enum PaceTiming {
     /// Время показа слова в секундах. Та же формула продублирована в скрипте EPUB-ридера.
     static func duration(of word: String, wpm: Double) -> Double {
         let base = 60.0 / max(wpm, 30)
-        let isCJK = word.unicodeScalars.contains { (0x3400...0x9FFF).contains($0.value) || (0x3040...0x30FF).contains($0.value) }
-        var factor = isCJK ? 0.55 : min(1.8, max(0.6, 0.55 + Double(word.count) * 0.075))
+        var factor = word.unicodeScalars.contains(where: isCJK) ? 0.55 : min(1.8, max(0.6, 0.55 + Double(word.count) * 0.075))
         if let last = word.last {
             if ".!?…。！？".contains(last) { factor += 0.9 } else if ",;:—–，；：、)".contains(last) { factor += 0.35 }
         }
@@ -82,7 +81,35 @@ enum PaceTiming {
     }
 
     /// Слова для ведущей подсветки: иероглифы по одному, остальное — по пробелам.
-    static let wordPattern = "[\\u3400-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF]|[^\\s\\u3400-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u30FF]+"
+    /// Возвращает места слов в тексте (в единицах UTF-16, как их понимает PDFKit).
+    static func words(in text: String) -> [NSRange] {
+        var words: [NSRange] = []
+        var position = 0, start = 0
+        func endWord() {
+            if position > start { words.append(NSRange(location: start, length: position - start)) }
+        }
+        for scalar in text.unicodeScalars {
+            let length = UTF16.width(scalar)
+            if isCJK(scalar) {
+                endWord()
+                words.append(NSRange(location: position, length: length))
+                start = position + length
+            } else if scalar.properties.isWhitespace {
+                endWord()
+                start = position + length
+            }
+            position += length
+        }
+        endWord()
+        return words
+    }
+
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3400...0x9FFF, 0xF900...0xFAFF, 0x3040...0x30FF: true
+        default: false
+        }
+    }
 }
 
 // MARK: Место остановки
