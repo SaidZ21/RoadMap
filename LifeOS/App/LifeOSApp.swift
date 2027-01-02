@@ -27,12 +27,12 @@ struct LifeOSApp: App {
 
     /// Шрифт с засечками в заголовках навигации — «книжный» характер интерфейса.
     private static func configureAppearance() {
-        func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+        func serif(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
             let base = UIFont.systemFont(ofSize: size, weight: weight)
             return base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: size) } ?? base
         }
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: rounded(34, .bold)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: rounded(17, .semibold)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, .bold)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, .semibold)]
     }
 
     var body: some Scene {

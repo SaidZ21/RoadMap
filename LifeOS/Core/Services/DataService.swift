@@ -78,39 +78,40 @@ enum DataService {
         for attachment in attachments { delete(attachment, c) }
     }
 
+    private static func cleanup(_ task: TaskItem, _ c: ModelContext) {
+        for sub in task.subtasks ?? [] { cleanup(sub.uid, c) }
+        cleanup(task.uid, c)
+    }
+
+    private static func cleanup(_ goal: Goal, _ c: ModelContext) {
+        for task in goal.tasks ?? [] { cleanup(task, c) }
+        for stage in goal.stages ?? [] { cleanup(stage.uid, c) }
+        cleanup(goal.uid, c)
+    }
+
     static func delete(_ attachment: FileAttachment, _ c: ModelContext) {
         FileStore.remove(attachment.url)
         c.delete(attachment)
     }
 
     static func delete(_ task: TaskItem, _ c: ModelContext) {
-        for sub in task.subtasks ?? [] { cleanup(sub.uid, c) }
-        cleanup(task.uid, c)
+        cleanup(task, c)
         c.delete(task)
     }
 
     static func delete(_ stage: Stage, _ c: ModelContext) {
-        for task in stage.tasks ?? [] {
-            for sub in task.subtasks ?? [] { cleanup(sub.uid, c) }
-            cleanup(task.uid, c)
-        }
+        for task in stage.tasks ?? [] { cleanup(task, c) }
         cleanup(stage.uid, c)
         c.delete(stage)
     }
 
     static func delete(_ goal: Goal, _ c: ModelContext) {
-        for task in goal.tasks ?? [] { cleanup(task.uid, c) }
-        for stage in goal.stages ?? [] { cleanup(stage.uid, c) }
-        cleanup(goal.uid, c)
+        cleanup(goal, c)
         c.delete(goal)
     }
 
     static func delete(_ area: Area, _ c: ModelContext) {
-        for goal in area.goals ?? [] {
-            for task in goal.tasks ?? [] { cleanup(task.uid, c) }
-            for stage in goal.stages ?? [] { cleanup(stage.uid, c) }
-            cleanup(goal.uid, c)
-        }
+        for goal in area.goals ?? [] { cleanup(goal, c) }
         cleanup(area.uid, c)
         c.delete(area)
     }

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // MARK: Каталог
 
 /// Раздел подборки «Топ книг мира».
-enum TopBookCategory: String, CaseIterable, Identifiable, Hashable {
+enum TopBookCategory: String, Decodable, CaseIterable, Identifiable, Hashable {
     case ru19, ru20, world, world20, modern, sf, nonfic
 
     var id: String { rawValue }
@@ -50,29 +50,33 @@ enum TopBookCategory: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Книга подборки. Данные — `Resources/TopBooks.json`.
-/// `ws` — страница русской Викитеки, если книга (и её перевод) в общественном достоянии и текст там есть;
+/// `wikisourcePage` — страница русской Викитеки, если книга (и её перевод) в общественном достоянии и текст там есть;
 /// такие книги скачиваются бесплатно. Остальные защищены авторским правом: для них — ссылки на магазины.
 struct TopBook: Decodable, Identifiable, Hashable {
-    let c: String
-    let t: String
-    let a: String
-    let y: Int
-    let d: String
-    var ws: String?
+    let category: TopBookCategory
+    let title: String
+    let author: String
+    let year: Int
+    let about: String
+    let wikisourcePage: String?
 
-    var id: String { t + "|" + a }
-    var category: TopBookCategory { TopBookCategory(rawValue: c) ?? .world }
-    var isFree: Bool { ws != nil }
+    /// В файле имена полей короткие: в нём сотни одинаковых записей.
+    private enum CodingKeys: String, CodingKey {
+        case category = "c", title = "t", author = "a", year = "y", about = "d", wikisourcePage = "ws"
+    }
 
-    var yearText: String { y < 0 ? "\(-y) до н. э." : "\(y)" }
+    var id: String { title + "|" + author }
+    var isFree: Bool { wikisourcePage != nil }
+
+    var yearText: String { year < 0 ? "\(-year) до н. э." : "\(year)" }
 
     /// Автор для поиска в магазине: первый из соавторов, без «и» в паре братьев.
     private var searchAuthor: String {
-        let first = a.split(separator: ",").first.map(String.init) ?? a
+        let first = author.split(separator: ",").first.map(String.init) ?? author
         return first.split(separator: " ").last.map(String.init) ?? first
     }
 
-    var searchQuery: String { t + " " + searchAuthor }
+    var searchQuery: String { title + " " + searchAuthor }
 
     struct Store: Hashable {
         let title: String
@@ -117,7 +121,7 @@ struct TopBooksView: View {
             if let category, book.category != category { return false }
             if onlyFree, !book.isFree { return false }
             if search.isEmpty { return true }
-            return book.t.localizedCaseInsensitiveContains(search) || book.a.localizedCaseInsensitiveContains(search)
+            return book.title.localizedCaseInsensitiveContains(search) || book.author.localizedCaseInsensitiveContains(search)
         }
     }
 
@@ -189,16 +193,16 @@ struct TopBooksView: View {
     }
 
     private func isInLibrary(_ book: TopBook) -> Bool {
-        done.contains(book.id) || books.contains { $0.title.localizedCaseInsensitiveCompare(book.t) == .orderedSame }
+        done.contains(book.id) || books.contains { $0.title.localizedCaseInsensitiveCompare(book.title) == .orderedSame }
     }
 
     private func row(_ book: TopBook) -> some View {
         HStack(alignment: .top, spacing: 12) {
             spine(book)
             VStack(alignment: .leading, spacing: 3) {
-                Text(book.t).font(.headline).fontDesign(.serif)
-                Text("\(book.a) · \(book.yearText)").font(.caption).foregroundStyle(.secondary)
-                Text(book.d).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(book.title).font(.headline).fontDesign(.serif)
+                Text("\(book.author) · \(book.yearText)").font(.caption).foregroundStyle(.secondary)
+                Text(book.about).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     .padding(.top, 1)
                 action(book).padding(.top, 6)
             }
@@ -213,7 +217,7 @@ struct TopBooksView: View {
             .fill(book.category.color)
             .frame(width: 46, height: 66)
             .overlay {
-                Text(String(book.t.first(where: { $0.isLetter || $0.isNumber }) ?? "•"))
+                Text(String(book.title.first(where: { $0.isLetter || $0.isNumber }) ?? "•"))
                     .font(.title2.weight(.semibold)).fontDesign(.serif)
                     .foregroundStyle(Brand.cream)
             }
@@ -260,12 +264,12 @@ struct TopBooksView: View {
     }
 
     private func download(_ book: TopBook) {
-        guard let page = book.ws else { return }
+        guard let page = book.wikisourcePage else { return }
         loading = book.id
         Task {
             do {
-                var hit = FreeBookHit(source: .wikisourceRu, key: page, title: book.t, detail: "")
-                hit.author = book.a
+                var hit = FreeBookHit(source: .wikisourceRu, key: page, title: book.title, detail: "")
+                hit.author = book.author
                 try await FreeLibrary.download(hit, into: context)
                 done.insert(book.id)
                 Haptics.success()
@@ -281,7 +285,7 @@ struct TopBooksView: View {
         loading = book.id
         Task {
             do {
-                try await Bookshelf.add(file: url, title: book.t, author: book.a, to: context)
+                try await Bookshelf.add(file: url, title: book.title, author: book.author, to: context)
                 done.insert(book.id)
                 Haptics.success()
             } catch {
