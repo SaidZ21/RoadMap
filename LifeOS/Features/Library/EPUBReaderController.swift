@@ -128,6 +128,9 @@ final class EPUBReaderController {
 
     init() {
         let configuration = WKWebViewConfiguration()
+        // Скрипты самой книги не выполняются: чужому коду нечего делать рядом с нашими данными.
+        // Скрипт читалки и вызовы `run` этой настройкой не затрагиваются.
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.readerScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView = ReaderWebView(frame: .zero, configuration: configuration)

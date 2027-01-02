@@ -299,7 +299,8 @@ struct EPUBReaderView: View {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "demoSelect") {
             Task {
-                try? await Task.sleep(for: .seconds(3))
+                // В медленном симуляторе глава грузится дольше заданной паузы: выделять можно только в готовой.
+                repeat { try? await Task.sleep(for: .seconds(1)) } while controller.isLoading
                 controller.demoSelect()
                 if UserDefaults.standard.bool(forKey: "demoFavorite") {
                     try? await Task.sleep(for: .seconds(1))
